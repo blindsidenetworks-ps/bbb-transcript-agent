@@ -1,8 +1,22 @@
 # bbb-transcript-agent — Roadmap and Implementation Plan
 
 **Version:** 0.1.0
-**Status:** Pre-implementation
-**Last updated:** 2026-04
+**Status:** In progress (Step 4 of 8)
+**Last updated:** 2026-05-11
+
+---
+
+## Checklist
+
+- [x] **Step 1** — Project scaffold (package.json, tsconfig, .env.example, Express /health, module stubs)
+- [x] **Step 2** — WebhookReceiver + SessionRegistry (Bearer auth, POST /session/start/end, Zod validation, 10 integration tests)
+- [x] **Step 3** — AudioBuffer + WhisperClient (WAV flush, OpenAI + local providers, 17 unit tests)
+- [ ] **Step 4** — LiveKitConnector + TranscriptSession loop (audio ingestion, 30s interval, exponential backoff reconnect)
+- [ ] **Step 5** — TranscriptChunkSender (POST to bbb-ai-bot, one retry, GET /sessions/active)
+- [ ] **Step 6** — bbb-ai-bot: POST /transcript/chunk + TranscriptForwarder + BotSession.onTranscriptChunk
+- [ ] **Step 6A** — bbb-plugin-server: optional LMS engagement payload extension
+- [ ] **Step 7** — bbb-ai-bot: EngagementManager (TranscriptBuffer, TriggerScheduler, engagement skill)
+- [ ] **Step 8** — Integration testing + hardening (end-to-end, edge cases, optional UI indicator)
 
 ---
 
@@ -40,7 +54,7 @@ for a correct end-to-end integration.
 
 ## Iteration 1 — End-to-End Pipeline
 
-### Step 1 — Project Scaffold
+### ~~Step 1 — Project Scaffold~~ ✓ DONE
 
 **Scope:** Create the package structure, TypeScript config, dependencies,
 and environment variable wiring. No logic yet — just a compiling, runnable
@@ -97,7 +111,7 @@ The service must compile with tsc --noEmit with zero errors.
 
 ---
 
-### Step 2 — Webhook Receiver and Session Registry
+### ~~Step 2 — Webhook Receiver and Session Registry~~ ✓ DONE
 
 **Scope:** Implement `WebhookReceiver` and `SessionRegistry`. The service
 can now accept and store session start/end events. No LiveKit or Whisper yet.
@@ -161,7 +175,7 @@ Write a simple integration test using node:test or jest that:
 
 ---
 
-### Step 3 — AudioBuffer and WhisperClient
+### ~~Step 3 — AudioBuffer and WhisperClient~~ ✓ DONE
 
 **Scope:** Implement audio accumulation and transcription. At this step,
 both components are testable in isolation with mock audio data before
@@ -552,17 +566,17 @@ Task: Integration test, edge case fixes, and optional UI indicator.
 
 ## Summary
 
-| Step | Component | Description |
-|---|---|---|
-| 1 | bbb-transcript-agent | Project scaffold |
-| 2 | bbb-transcript-agent | Webhook receiver + session registry |
-| 3 | bbb-transcript-agent | AudioBuffer + WhisperClient |
-| 4 | bbb-transcript-agent | LiveKit connector + transcription loop |
-| 5 | bbb-transcript-agent | TranscriptChunkSender — service complete |
-| 6 | bbb-ai-bot | Transcript endpoint + session forwarding |
-| 6A | bbb-plugin-server | Optional transcript engagement payload propagation |
-| 7 | bbb-ai-bot | EngagementManager + engagement skill |
-| 8 | Both | Integration testing + hardening |
+| Step | Component | Description | Status |
+|---|---|---|---|
+| 1 | bbb-transcript-agent | Project scaffold | ✓ Done |
+| 2 | bbb-transcript-agent | Webhook receiver + session registry | ✓ Done |
+| 3 | bbb-transcript-agent | AudioBuffer + WhisperClient | ✓ Done |
+| 4 | bbb-transcript-agent | LiveKit connector + transcription loop | In progress |
+| 5 | bbb-transcript-agent | TranscriptChunkSender — service complete | Pending |
+| 6 | bbb-ai-bot | Transcript endpoint + session forwarding | Pending |
+| 6A | bbb-plugin-server | Optional transcript engagement payload propagation | Pending |
+| 7 | bbb-ai-bot | EngagementManager + engagement skill | Pending |
+| 8 | Both | Integration testing + hardening | Pending |
 
 Each step builds on the previous. Steps 1–5 can be completed and tested
 independently of any bbb-ai-bot changes. Steps 6–7 can begin once Step 5
