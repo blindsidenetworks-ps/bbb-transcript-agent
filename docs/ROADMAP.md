@@ -1,7 +1,7 @@
 # bbb-transcript-agent — Roadmap and Implementation Plan
 
 **Version:** 0.1.0
-**Status:** In progress (Step 4 of 8)
+**Status:** In progress (Step 5 of 8)
 **Last updated:** 2026-05-11
 
 ---
@@ -11,7 +11,7 @@
 - [x] **Step 1** — Project scaffold (package.json, tsconfig, .env.example, Express /health, module stubs)
 - [x] **Step 2** — WebhookReceiver + SessionRegistry (Bearer auth, POST /session/start/end, Zod validation, 10 integration tests)
 - [x] **Step 3** — AudioBuffer + WhisperClient (WAV flush, OpenAI + local providers, 17 unit tests)
-- [ ] **Step 4** — LiveKitConnector + TranscriptSession loop (audio ingestion, 30s interval, exponential backoff reconnect)
+- [x] **Step 4** — LiveKitConnector + TranscriptSession loop (audio ingestion, 30s interval, exponential backoff reconnect)
 - [ ] **Step 5** — TranscriptChunkSender (POST to bbb-ai-bot, one retry, GET /sessions/active)
 - [ ] **Step 6** — bbb-ai-bot: POST /transcript/chunk + TranscriptForwarder + BotSession.onTranscriptChunk
 - [ ] **Step 6A** — bbb-plugin-server: optional LMS engagement payload extension
@@ -225,7 +225,7 @@ Task: Implement AudioBuffer and WhisperClient.
 
 ---
 
-### Step 4 — LiveKit Connector
+### ~~Step 4 — LiveKit Connector~~ ✓ DONE
 
 **Scope:** Connect to LiveKit as a passive audio subscriber, route the
 presenter's audio track to AudioBuffer, and start the transcription loop
@@ -571,8 +571,8 @@ Task: Integration test, edge case fixes, and optional UI indicator.
 | 1 | bbb-transcript-agent | Project scaffold | ✓ Done |
 | 2 | bbb-transcript-agent | Webhook receiver + session registry | ✓ Done |
 | 3 | bbb-transcript-agent | AudioBuffer + WhisperClient | ✓ Done |
-| 4 | bbb-transcript-agent | LiveKit connector + transcription loop | In progress |
-| 5 | bbb-transcript-agent | TranscriptChunkSender — service complete | Pending |
+| 4 | bbb-transcript-agent | LiveKit connector + transcription loop | ✓ Done |
+| 5 | bbb-transcript-agent | TranscriptChunkSender — service complete | In progress |
 | 6 | bbb-ai-bot | Transcript endpoint + session forwarding | Pending |
 | 6A | bbb-plugin-server | Optional transcript engagement payload propagation | Pending |
 | 7 | bbb-ai-bot | EngagementManager + engagement skill | Pending |
