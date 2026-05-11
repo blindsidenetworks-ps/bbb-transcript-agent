@@ -1,6 +1,82 @@
 // WebhookReceiver.ts — POST /session/start, /session/end
-// Implemented in Step 2.
+
+import { Router, Request, Response, NextFunction } from 'express';
+import { Logger } from './logger.js';
+import { SessionRegistry, ConflictError } from './SessionRegistry.js';
+import { SessionStartPayloadSchema, SessionEndPayloadSchema } from './types.js';
+
+const logger = new Logger('WebhookReceiver');
 
 export class WebhookReceiver {
-    constructor() {}
+    private readonly router: Router;
+    private readonly registry: SessionRegistry;
+    private readonly webhookSecret: string;
+
+    constructor(registry: SessionRegistry) {
+        this.registry = registry;
+        this.webhookSecret = process.env.BBBTRANSCRIPT_WEBHOOK_SECRET ?? '';
+        this.router = Router();
+        this.setupRoutes();
+    }
+
+    private authenticate(req: Request, res: Response, next: NextFunction): void {
+        if (!this.webhookSecret) {
+            return next();
+        }
+
+        const authHeader = req.headers.authorization;
+        if (!authHeader) {
+            res.status(401).json({ error: 'Authorization header required' });
+            return;
+        }
+
+        const [scheme, token] = authHeader.split(' ');
+        if (scheme !== 'Bearer' || token !== this.webhookSecret) {
+            res.status(401).json({ error: 'Invalid authorization token' });
+            return;
+        }
+
+        next();
+    }
+
+    private setupRoutes(): void {
+        this.router.post('/session/start', this.authenticate.bind(this), (req: Request, res: Response) => {
+            const parsed = SessionStartPayloadSchema.safeParse(req.body);
+            if (!parsed.success) {
+                logger.warn('/session/start validation failed', { issues: parsed.error.issues.map((i) => i.message) });
+                res.status(422).json({ error: 'Invalid request payload', code: 'INVALID_REQUEST_PAYLOAD' });
+                return;
+            }
+
+            try {
+                this.registry.create(parsed.data);
+                logger.info('/session/start accepted', { meetingId: parsed.data.meetingId });
+                res.status(200).json({ status: 'started', meetingId: parsed.data.meetingId });
+            } catch (err) {
+                if (err instanceof ConflictError) {
+                    logger.warn('/session/start conflict', { meetingId: parsed.data.meetingId });
+                    res.status(409).json({ error: err.message, code: 'SESSION_CONFLICT' });
+                    return;
+                }
+                throw err;
+            }
+        });
+
+        this.router.post('/session/end', this.authenticate.bind(this), (req: Request, res: Response) => {
+            const parsed = SessionEndPayloadSchema.safeParse(req.body);
+            if (!parsed.success) {
+                logger.warn('/session/end validation failed', { issues: parsed.error.issues.map((i) => i.message) });
+                res.status(422).json({ error: 'Invalid request payload', code: 'INVALID_REQUEST_PAYLOAD' });
+                return;
+            }
+
+            this.registry.destroy(parsed.data.meetingId);
+            logger.info('/session/end accepted', { meetingId: parsed.data.meetingId });
+            res.status(200).json({ status: 'ended', meetingId: parsed.data.meetingId });
+        });
+    }
+
+    getRouter(): Router {
+        return this.router;
+    }
 }

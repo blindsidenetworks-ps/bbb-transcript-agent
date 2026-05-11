@@ -1,24 +1,27 @@
-// types.ts — shared types for bbb-transcript-agent
+// types.ts — shared types and Zod schemas for bbb-transcript-agent
 
-// Payload received from bbb-ai-bot on POST /session/start
-export interface SessionStartPayload {
-    meetingId: string;
-    livekitUrl: string;
-    livekitToken: string;
-    presenterIdentity: string;
-    subject?: string;
-    language?: string;
-}
+import { z } from 'zod';
 
-// Payload received from bbb-ai-bot on POST /session/end
-export interface SessionEndPayload {
-    meetingId: string;
-}
+export const SessionStartPayloadSchema = z.object({
+    meetingId: z.string().min(1),
+    livekitUrl: z.string().min(1),
+    livekitToken: z.string().min(1),
+    presenterIdentity: z.string().min(1),
+    subject: z.string().optional(),
+    language: z.string().optional(),
+});
 
-// Payload sent to bbb-ai-bot on POST /transcript/chunk
-export interface TranscriptChunk {
-    meetingId: string;
-    text: string;
-    timestamp: string;
-    sequenceNumber: number;
-}
+export const SessionEndPayloadSchema = z.object({
+    meetingId: z.string().min(1),
+});
+
+export const TranscriptChunkSchema = z.object({
+    meetingId: z.string().min(1),
+    text: z.string(),
+    timestamp: z.string(),
+    sequenceNumber: z.number().int().nonnegative(),
+});
+
+export type SessionStartPayload = z.infer<typeof SessionStartPayloadSchema>;
+export type SessionEndPayload = z.infer<typeof SessionEndPayloadSchema>;
+export type TranscriptChunk = z.infer<typeof TranscriptChunkSchema>;
