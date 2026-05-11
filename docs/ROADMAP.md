@@ -1,7 +1,7 @@
 # bbb-transcript-agent — Roadmap and Implementation Plan
 
 **Version:** 0.1.0
-**Status:** In progress (Step 5 of 8)
+**Status:** In progress (Step 6 of 8)
 **Last updated:** 2026-05-11
 
 ---
@@ -12,7 +12,7 @@
 - [x] **Step 2** — WebhookReceiver + SessionRegistry (Bearer auth, POST /session/start/end, Zod validation, 10 integration tests)
 - [x] **Step 3** — AudioBuffer + WhisperClient (WAV flush, OpenAI + local providers, 17 unit tests)
 - [x] **Step 4** — LiveKitConnector + TranscriptSession loop (audio ingestion, 30s interval, exponential backoff reconnect)
-- [ ] **Step 5** — TranscriptChunkSender (POST to bbb-ai-bot, one retry, GET /sessions/active)
+- [x] **Step 5** — TranscriptChunkSender (POST to bbb-ai-bot, one retry, GET /sessions/active)
 - [ ] **Step 6** — bbb-ai-bot: POST /transcript/chunk + TranscriptForwarder + BotSession.onTranscriptChunk
 - [ ] **Step 6A** — bbb-plugin-server: optional LMS engagement payload extension
 - [ ] **Step 7** — bbb-ai-bot: EngagementManager (TranscriptBuffer, TriggerScheduler, engagement skill)
@@ -285,7 +285,7 @@ Do not implement TranscriptChunkSender yet — call a stub that logs
 
 ---
 
-### Step 5 — TranscriptChunkSender
+### ~~Step 5 — TranscriptChunkSender~~ ✓ DONE
 
 **Scope:** Implement the outbound HTTP POST to bbb-ai-bot. Complete the
 bbb-transcript-agent service. At end of this step, the service is fully
@@ -572,8 +572,8 @@ Task: Integration test, edge case fixes, and optional UI indicator.
 | 2 | bbb-transcript-agent | Webhook receiver + session registry | ✓ Done |
 | 3 | bbb-transcript-agent | AudioBuffer + WhisperClient | ✓ Done |
 | 4 | bbb-transcript-agent | LiveKit connector + transcription loop | ✓ Done |
-| 5 | bbb-transcript-agent | TranscriptChunkSender — service complete | In progress |
-| 6 | bbb-ai-bot | Transcript endpoint + session forwarding | Pending |
+| 5 | bbb-transcript-agent | TranscriptChunkSender — service complete | ✓ Done |
+| 6 | bbb-ai-bot | Transcript endpoint + session forwarding | In progress |
 | 6A | bbb-plugin-server | Optional transcript engagement payload propagation | Pending |
 | 7 | bbb-ai-bot | EngagementManager + engagement skill | Pending |
 | 8 | Both | Integration testing + hardening | Pending |
