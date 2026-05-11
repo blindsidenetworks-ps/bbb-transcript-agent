@@ -74,6 +74,11 @@ export class WebhookReceiver {
             logger.info('/session/end accepted', { meetingId: parsed.data.meetingId });
             res.status(200).json({ status: 'ended', meetingId: parsed.data.meetingId });
         });
+
+        this.router.get('/sessions/active', this.authenticate.bind(this), (_req: Request, res: Response) => {
+            const meetingIds = this.registry.list();
+            res.status(200).json({ count: meetingIds.length, meetingIds });
+        });
     }
 
     getRouter(): Router {

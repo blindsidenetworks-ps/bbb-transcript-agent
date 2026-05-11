@@ -5,6 +5,7 @@ import type { SessionStartPayload } from './types.js';
 import { AudioBuffer } from './AudioBuffer.js';
 import { WhisperClient } from './WhisperClient.js';
 import { LiveKitConnector } from './LiveKitConnector.js';
+import { TranscriptChunkSender } from './TranscriptChunkSender.js';
 
 const logger = new Logger('TranscriptSession');
 
@@ -14,6 +15,7 @@ export class TranscriptSession {
     readonly meetingId: string;
     private readonly payload: SessionStartPayload;
     private readonly audioBuffer = new AudioBuffer();
+    private readonly sender = new TranscriptChunkSender();
     private whisperClient: WhisperClient | null = null;
     private connector: LiveKitConnector | null = null;
     private intervalId: ReturnType<typeof setInterval> | null = null;
@@ -76,8 +78,7 @@ export class TranscriptSession {
             if (!text) return;
 
             const seqNo = this.sequenceNumber++;
-            // TranscriptChunkSender not yet implemented — stub log until Step 5
-            logger.debug('would send chunk', { meetingId: this.meetingId, sequenceNumber: seqNo });
+            await this.sender.send(this.meetingId, text, seqNo);
         } catch (err) {
             logger.error('Transcription tick failed', {
                 meetingId: this.meetingId,

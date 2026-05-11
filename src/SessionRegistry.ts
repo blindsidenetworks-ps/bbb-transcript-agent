@@ -39,4 +39,8 @@ export class SessionRegistry {
     activeCount(): number {
         return this.sessions.size;
     }
+
+    list(): string[] {
+        return Array.from(this.sessions.keys());
+    }
 }

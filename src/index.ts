@@ -44,3 +44,41 @@ main().catch((error) => {
     console.error('[bbb-transcript-agent] Fatal error:', error);
     process.exit(1);
 });
+
+/*
+ * Manual smoke-test checklist (run after `npm start`):
+ *
+ * 1. Health check
+ *    curl http://localhost:4000/health
+ *    → { "status": "ok", "service": "bbb-transcript-agent", "activeSessions": 0 }
+ *
+ * 2. Start a session
+ *    curl -X POST http://localhost:4000/session/start \
+ *      -H "Authorization: Bearer $BBBTRANSCRIPT_WEBHOOK_SECRET" \
+ *      -H "Content-Type: application/json" \
+ *      -d '{"meetingId":"m1","livekitUrl":"wss://lk.example.com","livekitToken":"<token>","presenterIdentity":"alice"}'
+ *    → { "status": "started", "meetingId": "m1" }
+ *
+ * 3. Confirm session is visible
+ *    curl -H "Authorization: Bearer $BBBTRANSCRIPT_WEBHOOK_SECRET" \
+ *      http://localhost:4000/sessions/active
+ *    → { "count": 1, "meetingIds": ["m1"] }
+ *
+ * 4. End the session
+ *    curl -X POST http://localhost:4000/session/end \
+ *      -H "Authorization: Bearer $BBBTRANSCRIPT_WEBHOOK_SECRET" \
+ *      -H "Content-Type: application/json" \
+ *      -d '{"meetingId":"m1"}'
+ *    → { "status": "ended", "meetingId": "m1" }
+ *
+ * 5. Confirm session is removed
+ *    curl -H "Authorization: Bearer $BBBTRANSCRIPT_WEBHOOK_SECRET" \
+ *      http://localhost:4000/sessions/active
+ *    → { "count": 0, "meetingIds": [] }
+ *
+ * 6. End-to-end (requires Step 6 bbb-ai-bot changes):
+ *    - Start a BBB meeting with an AI participant
+ *    - Start a session via bbb-ai-bot's TranscriptForwarder
+ *    - Speak into the presenter mic for > 30 s
+ *    - Check bbb-ai-bot logs for incoming /transcript/chunk requests
+ */

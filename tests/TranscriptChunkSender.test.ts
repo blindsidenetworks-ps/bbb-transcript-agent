@@ -1,0 +1,97 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TranscriptChunkSender } from '../src/TranscriptChunkSender.js';
+
+const originalEnv = { ...process.env };
+
+function makeFetchMock(ok: boolean, status = 200): ReturnType<typeof vi.fn> {
+    return vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+        ok,
+        status,
+    } as Response);
+}
+
+describe('TranscriptChunkSender', () => {
+    beforeEach(() => {
+        process.env.BBBTRANSCRIPT_AIBOT_URL = 'http://127.0.0.1:3200';
+        process.env.BBBTRANSCRIPT_AIBOT_SECRET = 'test-secret';
+        vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+        process.env = { ...originalEnv };
+        vi.restoreAllMocks();
+        vi.useRealTimers();
+    });
+
+    it('POSTs to /transcript/chunk with correct headers and body', async () => {
+        const fetchMock = makeFetchMock(true);
+        const sender = new TranscriptChunkSender();
+
+        await sender.send('meeting-1', 'hello world', 0);
+
+        expect(fetchMock).toHaveBeenCalledOnce();
+        const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+        expect(url).toBe('http://127.0.0.1:3200/transcript/chunk');
+        expect((init.headers as Record<string, string>)['authorization']).toBe('Bearer test-secret');
+        expect((init.headers as Record<string, string>)['content-type']).toBe('application/json');
+
+        const body = JSON.parse(init.body as string) as Record<string, unknown>;
+        expect(body.meetingId).toBe('meeting-1');
+        expect(body.text).toBe('hello world');
+        expect(body.sequenceNumber).toBe(0);
+        expect(typeof body.timestamp).toBe('string');
+    });
+
+    it('succeeds on 2xx and does not retry', async () => {
+        const fetchMock = makeFetchMock(true);
+        const sender = new TranscriptChunkSender();
+
+        await sender.send('meeting-1', 'ok', 1);
+
+        expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    it('retries once after 2s on non-2xx, succeeds on retry', async () => {
+        const fetchMock = vi
+            .spyOn(globalThis, 'fetch')
+            .mockResolvedValueOnce({ ok: false, status: 503 } as Response)
+            .mockResolvedValueOnce({ ok: true, status: 200 } as Response);
+
+        const sender = new TranscriptChunkSender();
+        const sendPromise = sender.send('meeting-1', 'retry-me', 2);
+        await vi.runAllTimersAsync();
+        await sendPromise;
+
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not throw on second failure after retry', async () => {
+        vi.spyOn(globalThis, 'fetch')
+            .mockResolvedValueOnce({ ok: false, status: 503 } as Response)
+            .mockResolvedValueOnce({ ok: false, status: 503 } as Response);
+
+        const sender = new TranscriptChunkSender();
+        const sendPromise = sender.send('meeting-1', 'fails-twice', 3);
+        await vi.runAllTimersAsync();
+        await expect(sendPromise).resolves.toBeUndefined();
+    });
+
+    it('does not throw on network error', async () => {
+        vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('connection refused'));
+
+        const sender = new TranscriptChunkSender();
+        const sendPromise = sender.send('meeting-1', 'network-fail', 4);
+        await vi.runAllTimersAsync();
+        await expect(sendPromise).resolves.toBeUndefined();
+    });
+
+    it('skips send when BBBTRANSCRIPT_AIBOT_URL is not set', async () => {
+        delete process.env.BBBTRANSCRIPT_AIBOT_URL;
+        const fetchMock = makeFetchMock(true);
+        const sender = new TranscriptChunkSender();
+
+        await sender.send('meeting-1', 'no-url', 5);
+
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+});

@@ -138,6 +138,70 @@ describe('WebhookReceiver — session lifecycle', () => {
     });
 });
 
+describe('WebhookReceiver — GET /sessions/active', () => {
+    let server: Server;
+    let baseUrl: string;
+    const originalSecret = process.env.BBBTRANSCRIPT_WEBHOOK_SECRET;
+
+    beforeEach(async () => {
+        const { app } = buildApp('');
+        ({ server, baseUrl } = await startServer(app));
+    });
+
+    afterEach(async () => {
+        await closeServer(server);
+        process.env.BBBTRANSCRIPT_WEBHOOK_SECRET = originalSecret;
+    });
+
+    it('returns empty list when no sessions are active', async () => {
+        const res = await fetch(`${baseUrl}/sessions/active`);
+        const body = await res.json() as { count: number; meetingIds: string[] };
+        expect(res.status).toBe(200);
+        expect(body.count).toBe(0);
+        expect(body.meetingIds).toEqual([]);
+    });
+
+    it('reflects a started session', async () => {
+        await fetch(`${baseUrl}/session/start`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(VALID_PAYLOAD),
+        });
+
+        const res = await fetch(`${baseUrl}/sessions/active`);
+        const body = await res.json() as { count: number; meetingIds: string[] };
+        expect(body.count).toBe(1);
+        expect(body.meetingIds).toContain(VALID_PAYLOAD.meetingId);
+    });
+
+    it('removes session from active list after end', async () => {
+        await fetch(`${baseUrl}/session/start`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(VALID_PAYLOAD),
+        });
+        await fetch(`${baseUrl}/session/end`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ meetingId: VALID_PAYLOAD.meetingId }),
+        });
+
+        const res = await fetch(`${baseUrl}/sessions/active`);
+        const body = await res.json() as { count: number; meetingIds: string[] };
+        expect(body.count).toBe(0);
+        expect(body.meetingIds).toEqual([]);
+    });
+
+    it('returns 401 on /sessions/active when secret is required', async () => {
+        await closeServer(server);
+        const { app } = buildApp('guarded-secret');
+        ({ server, baseUrl } = await startServer(app));
+
+        const res = await fetch(`${baseUrl}/sessions/active`);
+        expect(res.status).toBe(401);
+    });
+});
+
 describe('WebhookReceiver — Bearer token authentication', () => {
     let server: Server;
     let baseUrl: string;

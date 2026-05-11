@@ -1,6 +1,64 @@
 // TranscriptChunkSender.ts — POSTs TranscriptChunk to bbb-ai-bot /transcript/chunk
-// Implemented in Step 5.
+
+import { Logger } from './logger.js';
+
+const logger = new Logger('TranscriptChunkSender');
+
+const RETRY_DELAY_MS = 2_000;
 
 export class TranscriptChunkSender {
-    constructor() {}
+    private readonly aibotUrl: string;
+    private readonly aibotSecret: string;
+
+    constructor() {
+        this.aibotUrl = process.env.BBBTRANSCRIPT_AIBOT_URL ?? '';
+        this.aibotSecret = process.env.BBBTRANSCRIPT_AIBOT_SECRET ?? '';
+    }
+
+    async send(meetingId: string, text: string, sequenceNumber: number): Promise<void> {
+        if (!this.aibotUrl) {
+            logger.warn('BBBTRANSCRIPT_AIBOT_URL not set, skipping chunk send', { meetingId, sequenceNumber });
+            return;
+        }
+
+        const body = JSON.stringify({
+            meetingId,
+            text,
+            timestamp: new Date().toISOString(),
+            sequenceNumber,
+        });
+
+        const success = await this.post(body);
+        if (success) return;
+
+        // Wait then retry once
+        await new Promise<void>((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+        const retried = await this.post(body);
+        if (!retried) {
+            logger.warn('Chunk delivery failed after retry', { meetingId, sequenceNumber });
+        }
+    }
+
+    private async post(body: string): Promise<boolean> {
+        try {
+            const response = await fetch(`${this.aibotUrl}/transcript/chunk`, {
+                method: 'POST',
+                headers: {
+                    'content-type': 'application/json',
+                    authorization: `Bearer ${this.aibotSecret}`,
+                },
+                body,
+            });
+            if (!response.ok) {
+                logger.warn('Non-2xx from bbb-ai-bot', { status: response.status });
+                return false;
+            }
+            return true;
+        } catch (err) {
+            logger.warn('Network error sending chunk', {
+                error: err instanceof Error ? err.message : String(err),
+            });
+            return false;
+        }
+    }
 }
