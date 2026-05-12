@@ -2,7 +2,7 @@
 
 **Version:** 0.1.0
 **Status:** In progress (Step 7 of 8)
-**Last updated:** 2026-05-12
+**Last updated:** 2026-05-12 (Step 6A done)
 
 ---
 
@@ -14,7 +14,7 @@
 - [x] **Step 4** — LiveKitConnector + TranscriptSession loop (audio ingestion, 30s interval, exponential backoff reconnect)
 - [x] **Step 5** — TranscriptChunkSender (POST to bbb-ai-bot, one retry, GET /sessions/active)
 - [x] **Step 6** — bbb-ai-bot: POST /transcript/chunk + TranscriptForwarder + BotSession.onTranscriptChunk
-- [ ] **Step 6A** — bbb-plugin-server: optional LMS engagement payload extension
+- [x] **Step 6A** — bbb-plugin-server: optional LMS engagement payload extension
 - [ ] **Step 7** — bbb-ai-bot: EngagementManager (TranscriptBuffer, TriggerScheduler, engagement skill)
 - [ ] **Step 8** — Integration testing + hardening (end-to-end, edge cases, optional UI indicator)
 
@@ -411,7 +411,7 @@ Task: Add transcript chunk reception and session forwarding to bbb-ai-bot.
   single bot-owned source of truth rather than from plugin-server payloads.
 ```
 
-### Step 6A — bbb-plugin-server: Optional LMS Contract Extension
+### ~~Step 6A — bbb-plugin-server: Optional LMS Contract Extension~~ ✓ DONE
 
 **Scope:** Only needed if engagement behaviour should be controlled from LMS
 config instead of from bbb-ai-bot environment or defaults.
@@ -574,7 +574,7 @@ Task: Integration test, edge case fixes, and optional UI indicator.
 | 4 | bbb-transcript-agent | LiveKit connector + transcription loop | ✓ Done |
 | 5 | bbb-transcript-agent | TranscriptChunkSender — service complete | ✓ Done |
 | 6 | bbb-ai-bot | Transcript endpoint + session forwarding | ✓ Done |
-| 6A | bbb-plugin-server | Optional transcript engagement payload propagation | Pending |
+| 6A | bbb-plugin-server | Optional transcript engagement payload propagation | ✓ Done |
 | 7 | bbb-ai-bot | EngagementManager + engagement skill | Pending |
 | 8 | Both | Integration testing + hardening | Pending |
 
