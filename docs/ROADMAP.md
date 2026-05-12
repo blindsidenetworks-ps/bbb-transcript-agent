@@ -1,8 +1,8 @@
 # bbb-transcript-agent — Roadmap and Implementation Plan
 
 **Version:** 0.1.0
-**Status:** In progress (Step 7 of 8)
-**Last updated:** 2026-05-12 (Step 6A done)
+**Status:** In progress (Step 8 of 8)
+**Last updated:** 2026-05-12 (Step 7 done)
 
 ---
 
@@ -15,7 +15,7 @@
 - [x] **Step 5** — TranscriptChunkSender (POST to bbb-ai-bot, one retry, GET /sessions/active)
 - [x] **Step 6** — bbb-ai-bot: POST /transcript/chunk + TranscriptForwarder + BotSession.onTranscriptChunk
 - [x] **Step 6A** — bbb-plugin-server: optional LMS engagement payload extension
-- [ ] **Step 7** — bbb-ai-bot: EngagementManager (TranscriptBuffer, TriggerScheduler, engagement skill)
+- [x] **Step 7** — bbb-ai-bot: EngagementManager (TranscriptBuffer, TriggerScheduler, engagement skill)
 - [ ] **Step 8** — Integration testing + hardening (end-to-end, edge cases, optional UI indicator)
 
 ---
@@ -427,7 +427,7 @@ need to evolve there.
 
 ---
 
-### Step 7 — bbb-ai-bot: EngagementManager
+### ~~Step 7 — bbb-ai-bot: EngagementManager~~ ✓ DONE
 
 **Scope:** The core engagement logic. Accumulates transcript chunks, detects
 triggers, calls the LLM with the engagement skill, posts questions to chat.
@@ -575,7 +575,7 @@ Task: Integration test, edge case fixes, and optional UI indicator.
 | 5 | bbb-transcript-agent | TranscriptChunkSender — service complete | ✓ Done |
 | 6 | bbb-ai-bot | Transcript endpoint + session forwarding | ✓ Done |
 | 6A | bbb-plugin-server | Optional transcript engagement payload propagation | ✓ Done |
-| 7 | bbb-ai-bot | EngagementManager + engagement skill | Pending |
+| 7 | bbb-ai-bot | EngagementManager + engagement skill | ✓ Done |
 | 8 | Both | Integration testing + hardening | Pending |
 
 Each step builds on the previous. Steps 1–5 can be completed and tested
