@@ -1,8 +1,8 @@
 # bbb-transcript-agent — Roadmap and Implementation Plan
 
 **Version:** 0.1.0
-**Status:** Complete (all 8 steps done)
-**Last updated:** 2026-05-12 (Step 8 done)
+**Status:** In progress (Step 9 of 9)
+**Last updated:** 2026-05-12 (Step 9 added — FreeSWITCH audio source)
 
 ---
 
@@ -17,6 +17,7 @@
 - [x] **Step 6A** — bbb-plugin-server: optional LMS engagement payload extension
 - [x] **Step 7** — bbb-ai-bot: EngagementManager (TranscriptBuffer, TriggerScheduler, engagement skill)
 - [x] **Step 8** — Integration testing + hardening (end-to-end, edge cases, optional UI indicator)
+- [ ] **Step 9** — FreeSWITCH audio source (AudioSourceConnector interface, FreeSwitchConnector, dual-backend support)
 
 ---
 
@@ -564,6 +565,187 @@ Task: Integration test, edge case fixes, and optional UI indicator.
 
 ---
 
+### Step 9 — FreeSWITCH Audio Source
+
+**Scope:** Add a second audio source backend so bbb-transcript-agent works
+with BBB servers that use FreeSWITCH for audio (the default in most BBB 3.x
+installations) rather than LiveKit. The LiveKit backend remains unchanged and
+fully functional. Both backends share the same downstream pipeline.
+
+**Context:**
+
+BBB 3.x ships with FreeSWITCH as the default audio server (`mod_conference`
+handles all meeting audio). LiveKit is an optional, separately configured
+component that many installations do not enable. Without a FreeSWITCH
+backend, bbb-transcript-agent cannot be used on standard BBB installations.
+
+FreeSWITCH exposes an Event Socket Layer (ESL) on port 8021 (loopback only).
+`mod_audio_fork` is a FreeSWITCH module that forks a single channel's raw
+audio to an external WebSocket endpoint in real time. This is the standard
+approach used by AI voice platforms (jambonz, Vapi, etc.) to tap FreeSWITCH
+audio non-destructively.
+
+**Deliverables:**
+
+- `src/AudioSourceConnector.ts` — TypeScript interface extracted from the
+  existing `LiveKitConnector` pattern:
+  ```typescript
+  interface AudioSourceConnector {
+      connect(): Promise<void>;
+      disconnect(): void;
+  }
+  // Constructor always accepts: onAudioFrame: (pcm: Buffer) => void
+  ```
+
+- `src/FreeSwitchConnector.ts` — implements `AudioSourceConnector`:
+  1. Connects to FreeSWITCH ESL using `BBBTRANSCRIPT_FREESWITCH_ESL_HOST`,
+     `BBBTRANSCRIPT_FREESWITCH_ESL_PORT`, `BBBTRANSCRIPT_FREESWITCH_ESL_PASSWORD`
+  2. Subscribes to `CUSTOM conference::maintenance` events, filtered by
+     `BBBTRANSCRIPT_FREESWITCH_CONFERENCE_PREFIX` (default: BBB meeting room name pattern)
+  3. On `CONFERENCE_MEMBER_ADD` with `Caller-Role: moderator`, captures the
+     presenter's FreeSWITCH channel UUID
+  4. Starts a local WebSocket server on an ephemeral port
+  5. Issues `uuid_audio_fork <uuid> ws://127.0.0.1:<port> mono 16k start`
+     via ESL
+  6. Forwards received PCM frames to `onAudioFrame` callback
+  7. On presenter channel teardown, pauses; resumes when a new moderator joins
+  8. Reconnects ESL on drop with exponential backoff (same pattern as
+     `LiveKitConnector`)
+
+- `src/LiveKitConnector.ts` — updated to implement `AudioSourceConnector`
+  interface explicitly (no behaviour change)
+
+- `src/TranscriptSession.ts` — updated to select connector from
+  `payload.audioSource`:
+  ```typescript
+  const connector: AudioSourceConnector =
+      payload.audioSource === 'freeswitch'
+          ? new FreeSwitchConnector(payload.meetingId, onAudioFrame)
+          : new LiveKitConnector(livekitUrl, token, payload.presenterIdentity, onAudioFrame);
+  ```
+
+- `src/types.ts` — extend `SessionStartPayloadSchema` with optional
+  `audioSource: z.enum(['livekit', 'freeswitch']).default('livekit')`
+
+- `.env.example` — add FreeSWITCH env vars with comments showing the
+  BBB default ESL password location
+
+- Unit tests:
+  - `tests/FreeSwitchConnector.test.ts` — mock ESL client and WebSocket
+    server; assert that a moderator joining triggers `uuid_audio_fork`,
+    that PCM frames are forwarded, and that ESL reconnection is attempted
+    on drop
+  - Update `tests/WebhookReceiver.test.ts` — add cases for
+    `audioSource: 'freeswitch'` in `/session/start` payload
+
+**Prerequisites:**
+
+- `mod_audio_fork` must be installed and loaded in FreeSWITCH. On BBB servers
+  this requires building the module from source or using a pre-built package.
+  Installation steps should be documented in a `docs/FREESWITCH_SETUP.md`
+  file created as part of this step.
+- The `esl` npm package (`node-esl` or equivalent) and `ws` must be added
+  as production dependencies.
+
+**Out of scope for this step:**
+
+- Automatic detection of audio source type (could be added later based on
+  a probe of which service is reachable)
+- Recording mixed conference audio (this step captures the presenter's
+  unmixed channel only)
+- Changes to bbb-ai-bot (the `audioSource` field in `/session/start` is
+  already forwarded by `TranscriptForwarder`; bbb-ai-bot just needs to
+  pass `audioSource: 'freeswitch'` when sending the notification)
+
+---
+
+#### Copilot Prompt — Step 9
+
+```
+We are adding a FreeSWITCH audio source backend to bbb-transcript-agent.
+Read packages/bbb-transcript-agent/docs/ARCHITECTURE.md and
+docs/CONTEXT.md before starting.
+
+The current service only supports LiveKit audio via LiveKitConnector.
+We want to add a second backend (FreeSwitchConnector) that uses
+FreeSWITCH ESL + mod_audio_fork.
+
+Task: Implement dual audio source support.
+
+1. Create src/AudioSourceConnector.ts:
+   Export an interface AudioSourceConnector with:
+     connect(): Promise<void>
+     disconnect(): void
+   Both existing and new connectors take an onAudioFrame callback at
+   construction time (not part of the interface, since TypeScript interfaces
+   cannot enforce constructor signatures).
+
+2. Update src/LiveKitConnector.ts to declare that it implements
+   AudioSourceConnector. No behaviour change.
+
+3. Create src/FreeSwitchConnector.ts:
+   - Constructor: (meetingId: string, onAudioFrame: (pcm: Buffer) => void)
+   - Reads ESL config from:
+       BBBTRANSCRIPT_FREESWITCH_ESL_HOST (default: 127.0.0.1)
+       BBBTRANSCRIPT_FREESWITCH_ESL_PORT (default: 8021)
+       BBBTRANSCRIPT_FREESWITCH_ESL_PASSWORD (required)
+   - connect():
+       a. Connect to FreeSWITCH ESL using the `esl` npm package
+       b. Subscribe to CUSTOM conference::maintenance events
+       c. Filter events for the conference matching meetingId
+       d. On CONFERENCE_MEMBER_ADD where Caller-Role=moderator:
+            - Capture the channel UUID
+            - Start a local WebSocket server on an ephemeral port
+            - Send: uuid_audio_fork <uuid> ws://127.0.0.1:<port> mono 16k start
+       e. On WebSocket connection: receive binary frames, call onAudioFrame
+       f. On CONFERENCE_MEMBER_DEL for the presenter: stop uuid_audio_fork,
+          close WebSocket, wait for next moderator
+       g. On ESL disconnect: reconnect with exponential backoff (1s → 30s max)
+   - disconnect():
+       Stop audio fork if active, close WebSocket server, close ESL connection
+
+4. Update src/types.ts:
+   Add to SessionStartPayloadSchema:
+     audioSource: z.enum(['livekit', 'freeswitch']).default('livekit')
+   Keep all existing fields. The default ensures backwards compatibility.
+
+5. Update src/TranscriptSession.ts:
+   Select the connector based on payload.audioSource:
+     'freeswitch' → FreeSwitchConnector
+     'livekit' (default) → LiveKitConnector (existing behaviour)
+   The rest of the session lifecycle (AudioBuffer, WhisperClient,
+   TranscriptChunkSender, interval timer) is unchanged.
+
+6. Update .env.example with the FreeSWITCH variables. Include a comment
+   showing where to find the ESL password on a BBB server:
+     # Found in /etc/freeswitch/autoload_configs/event_socket.conf.xml
+     # or in /etc/bigbluebutton/freeswitch/conf/autoload_configs/event_socket.conf.xml
+
+7. Create docs/FREESWITCH_SETUP.md documenting:
+   - How to verify mod_audio_fork is installed: fs_cli -x "module_exists mod_audio_fork"
+   - How to install it if missing (build from source or package)
+   - How to load it: add mod_audio_fork to modules.conf.xml and reload
+   - How to find the ESL password on a BBB server
+   - How to test the FreeSWITCH audio source end-to-end
+
+8. Write tests/FreeSwitchConnector.test.ts:
+   - Mock the esl client using vi.mock
+   - Mock the ws WebSocket server
+   - Test: moderator joins → uuid_audio_fork is issued
+   - Test: PCM frame arrives on WebSocket → onAudioFrame is called
+   - Test: moderator leaves → audio fork stops
+   - Test: ESL drops → reconnect is attempted
+
+9. Add esl and ws as production dependencies in package.json.
+   Add @types/ws as a dev dependency.
+
+The service must compile with tsc --noEmit and all existing tests must
+still pass. New tests should pass. The LiveKit path must be completely
+unchanged in behaviour.
+```
+
+---
+
 ## Summary
 
 | Step | Component | Description | Status |
@@ -577,7 +759,9 @@ Task: Integration test, edge case fixes, and optional UI indicator.
 | 6A | bbb-plugin-server | Optional transcript engagement payload propagation | ✓ Done |
 | 7 | bbb-ai-bot | EngagementManager + engagement skill | ✓ Done |
 | 8 | Both | Integration testing + hardening | ✓ Done |
+| 9 | bbb-transcript-agent | FreeSWITCH audio source (ESL + mod\_audio\_fork) | Pending |
 
 Each step builds on the previous. Steps 1–5 can be completed and tested
 independently of any bbb-ai-bot changes. Steps 6–7 can begin once Step 5
-is working. Step 8 requires both sides to be running.
+is working. Step 8 requires both sides to be running. Step 9 is independent
+of Steps 6–8 and can be implemented in parallel with or after them.

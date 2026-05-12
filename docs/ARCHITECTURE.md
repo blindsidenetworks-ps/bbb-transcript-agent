@@ -1,16 +1,30 @@
 # bbb-transcript-agent — Architecture Document
 
-**Version:** 0.1.0
-**Status:** Pre-implementation
-**Last updated:** 2026-04
+**Version:** 0.2.0
+**Status:** Active development
+**Last updated:** 2026-05-12
 
 ---
 
 ## Overview
 
-bbb-transcript-agent is a Node.js/TypeScript service that subscribes to a
-LiveKit room's presenter audio track, buffers and transcribes audio using
+bbb-transcript-agent is a Node.js/TypeScript service that captures the
+presenter's live audio from a BBB meeting, buffers and transcribes it using
 Whisper, and delivers rolling transcript chunks to bbb-ai-bot via HTTP.
+
+It supports two audio source backends, selected per session:
+
+- **LiveKit** — subscribes to the presenter's audio track in a LiveKit room
+  using the LiveKit Server SDK. Required when BBB is configured to use LiveKit
+  for WebRTC audio.
+- **FreeSWITCH** — connects to FreeSWITCH via ESL (Event Socket Layer),
+  identifies the presenter's conference channel, and captures audio via
+  `mod_audio_fork`. Used when BBB is running the standard FreeSWITCH audio
+  stack (the default in most BBB 3.x installations).
+
+Both backends feed the same downstream pipeline: `AudioBuffer` →
+`WhisperClient` → `TranscriptChunkSender`. The audio source selection is
+transparent to everything downstream.
 
 It is a single-purpose audio pipeline. It has no LLM calls, no BBB chat
 access, and no primary session orchestration logic. It is always started and
@@ -23,8 +37,9 @@ lifecycle.
 
 - TypeScript, strict mode
 - Node.js 20 LTS
-- LiveKit Server SDK for Node.js (`livekit-server-sdk`) — room subscription
-- LiveKit protocol client — audio track ingestion
+- LiveKit Server SDK for Node.js (`livekit-server-sdk`) — LiveKit room subscription
+- `esl` npm package — FreeSWITCH Event Socket Layer client
+- `ws` npm package — WebSocket server for `mod_audio_fork` audio stream reception
 - `openai` npm package — Whisper API calls (or local Whisper via HTTP)
 - Express — HTTP server (webhook receiver + transcript delivery)
 - Zod — payload validation
@@ -34,7 +49,7 @@ lifecycle.
 ## Runtime Behaviour
 
 The service runs as a long-lived process. It holds an in-memory registry of
-active sessions. Each session has its own LiveKit room connection and audio
+active sessions. Each session has its own audio source connection and audio
 buffer. Sessions are created and destroyed via webhook.
 
 ```
@@ -43,20 +58,22 @@ Process starts
   → SessionRegistry initialised (empty)
 
 POST /session/start received from bbb-ai-bot
-  → SessionRegistry.create(meetingId, livekitConfig)
+  → SessionRegistry.create(meetingId, sessionConfig)
   → TranscriptSession starts:
-      LiveKitConnector.connect(roomName, livekitUrl, livekitToken)
+      AudioSourceConnector selected based on audioSource field:
+        'livekit'     → LiveKitConnector.connect(roomName, livekitUrl, token)
+        'freeswitch'  → FreeSwitchConnector.connect(meetingId, eslConfig)
       AudioBuffer initialised for this session
       WhisperClient ready
 
-LiveKit audio arrives (presenter track)
+Audio arrives (presenter track / presenter channel)
   → AudioBuffer.append(audioChunk)
   → every 30s: WhisperClient.transcribe(buffer) → text
   → TranscriptChunkSender.post(meetingId, text, timestamp) to bbb-ai-bot
 
 POST /session/end received from bbb-ai-bot
   → SessionRegistry.destroy(meetingId)
-  → LiveKit connection closed, AudioBuffer discarded
+  → Audio source connection closed, AudioBuffer discarded
 ```
 
 ---
@@ -69,8 +86,10 @@ packages/bbb-transcript-agent/
 │   ├── index.ts                  entry point, starts Express server
 │   ├── WebhookReceiver.ts        POST /session/start, /session/end
 │   ├── SessionRegistry.ts        in-memory map of active TranscriptSessions
-│   ├── TranscriptSession.ts      one instance per active meeting
-│   ├── LiveKitConnector.ts       connects to LiveKit, subscribes to presenter track
+│   ├── TranscriptSession.ts      one instance per active meeting; selects audio source
+│   ├── AudioSourceConnector.ts   interface: connect(), disconnect(), onAudioFrame
+│   ├── LiveKitConnector.ts       AudioSourceConnector impl — LiveKit room subscription
+│   ├── FreeSwitchConnector.ts    AudioSourceConnector impl — ESL + mod_audio_fork
 │   ├── AudioBuffer.ts            accumulates PCM audio, manages 30s window
 │   ├── WhisperClient.ts          sends audio to Whisper, returns text
 │   ├── TranscriptChunkSender.ts  POSTs TranscriptChunk to bbb-ai-bot
@@ -79,6 +98,8 @@ packages/bbb-transcript-agent/
 │   ├── CONTEXT.md
 │   ├── ARCHITECTURE.md
 │   └── ROADMAP.md
+├── test/
+│   └── integration.ts            end-to-end integration test script
 ├── package.json
 ├── tsconfig.json
 └── .env.example
@@ -100,16 +121,50 @@ sessions. Prevents duplicate sessions for the same meetingId. Exposes
 `getSession(meetingId)` for health/debug endpoints.
 
 ### TranscriptSession
-One instance per active BBB meeting. Owns the lifecycle of a single
-LiveKit connection and its associated AudioBuffer. Starts the transcription
-loop on creation. Tears down cleanly on destruction, with no state leak.
+One instance per active BBB meeting. Selects and owns the lifecycle of one
+`AudioSourceConnector` (LiveKit or FreeSWITCH) based on the `audioSource`
+field in the session start payload. Starts the transcription loop on creation.
+Tears down cleanly on destruction, with no state leak.
+
+### AudioSourceConnector (interface)
+```typescript
+interface AudioSourceConnector {
+    connect(): Promise<void>;
+    disconnect(): void;
+}
+```
+Implemented by `LiveKitConnector` and `FreeSwitchConnector`. Both deliver raw
+PCM audio frames via an `onAudioFrame(pcm: Buffer) => void` callback passed at
+construction time.
 
 ### LiveKitConnector
-Connects to the LiveKit room as a passive subscriber using the LiveKit
-Node.js SDK. Identifies the presenter/moderator participant by role metadata
-passed in the session start payload. Subscribes only to that participant's
-audio track. Emits raw PCM audio frames to AudioBuffer. Handles reconnection
-on transient LiveKit disconnects.
+Implements `AudioSourceConnector`. Connects to the LiveKit room as a passive
+subscriber using the LiveKit Node.js SDK. Identifies the presenter/moderator
+participant by the `presenterIdentity` field passed in the session start
+payload. Subscribes only to that participant's audio track. Emits raw PCM
+audio frames to AudioBuffer. Handles reconnection on transient LiveKit
+disconnects.
+
+### FreeSwitchConnector
+Implements `AudioSourceConnector`. Used when BBB is configured with FreeSWITCH
+audio (the default in most BBB 3.x installations).
+
+Connection flow:
+1. Connects to FreeSWITCH ESL (Event Socket Layer) using host, port, and
+   password from environment config.
+2. Subscribes to `CUSTOM conference::maintenance` events and filters for the
+   BBB conference matching the session's `meetingId`.
+3. When the presenter/moderator joins the conference, captures their channel
+   UUID from the `CONFERENCE_MEMBER_ADD` event (filtered by `Caller-Role:
+   moderator`).
+4. Starts a local WebSocket server on an ephemeral port.
+5. Issues `uuid_audio_fork <channelUUID> ws://localhost:<port> mono 16k start`
+   via ESL to begin receiving the presenter's raw audio stream.
+6. Forwards received PCM frames to `AudioBuffer` via `onAudioFrame`.
+7. On presenter disconnect or ESL drop, pauses audio ingestion and resumes
+   when the presenter or a new moderator rejoins.
+
+Requires `mod_audio_fork` to be loaded in the BBB FreeSWITCH instance.
 
 ### AudioBuffer
 Accumulates PCM audio frames from LiveKitConnector. Maintains a rolling
@@ -135,16 +190,34 @@ failed chunks.
 ### Inbound: Session Lifecycle Webhooks (from bbb-ai-bot)
 
 **POST /session/start**
+
+For LiveKit audio source:
 ```json
 {
   "meetingId": "abc-123",
-  "livekitUrl": "wss://livekit.your-server.com",
-  "livekitToken": "<jwt signed by bbb-ai-bot>",
+  "audioSource": "livekit",
   "presenterIdentity": "user-id-of-moderator",
   "subject": "Mathematics Grade 10",
   "language": "en"
 }
 ```
+
+For FreeSWITCH audio source:
+```json
+{
+  "meetingId": "abc-123",
+  "audioSource": "freeswitch",
+  "presenterIdentity": "user-id-of-moderator",
+  "subject": "Mathematics Grade 10",
+  "language": "en"
+}
+```
+
+`audioSource` defaults to `"livekit"` when omitted (backwards compatible).
+FreeSWITCH connection parameters (ESL host/port/password) are read from
+environment variables — they are not passed per-session, as they are the same
+for all sessions on a given BBB server.
+
 Authorization: `Bearer {BBBTRANSCRIPT_WEBHOOK_SECRET}`
 
 **POST /session/end**
@@ -202,16 +275,32 @@ This keeps the dependency chain intact:
 ## Environment Variables
 
 ```
+# Server
 BBBTRANSCRIPT_PORT                  # HTTP server port (default: 4000)
+BBBTRANSCRIPT_LOG_LEVEL             # debug | info | warn | error
+
+# Auth
 BBBTRANSCRIPT_WEBHOOK_SECRET        # shared secret — validates inbound webhooks from bbb-ai-bot
-BBBTRANSCRIPT_AIBOT_URL             # base URL of bbb-ai-bot (e.g. http://localhost:3000)
+BBBTRANSCRIPT_AIBOT_URL             # base URL of bbb-ai-bot (e.g. http://localhost:3200)
 BBBTRANSCRIPT_AIBOT_SECRET          # shared secret — authenticates outbound posts to bbb-ai-bot /transcript/chunk
+
+# Whisper
 BBBTRANSCRIPT_WHISPER_PROVIDER      # openai | local
 BBBTRANSCRIPT_WHISPER_API_KEY       # required if provider = openai
 BBBTRANSCRIPT_WHISPER_LOCAL_URL     # required if provider = local (e.g. http://localhost:9000)
 BBBTRANSCRIPT_WHISPER_MODEL         # whisper-1 or local model name
 BBBTRANSCRIPT_CHUNK_INTERVAL_MS     # audio chunk duration in ms (default: 30000)
-BBBTRANSCRIPT_LOG_LEVEL             # debug | info | warn | error
+
+# LiveKit audio source (required when audioSource=livekit or omitted)
+BBBTRANSCRIPT_LIVEKIT_URL           # LiveKit WebSocket URL (e.g. wss://livekit.example.com)
+BBBTRANSCRIPT_LIVEKIT_API_KEY       # LiveKit API key — used to generate session tokens
+BBBTRANSCRIPT_LIVEKIT_API_SECRET    # LiveKit API secret — used to generate session tokens
+
+# FreeSWITCH audio source (required when audioSource=freeswitch)
+BBBTRANSCRIPT_FREESWITCH_ESL_HOST   # FreeSWITCH ESL host (default: 127.0.0.1)
+BBBTRANSCRIPT_FREESWITCH_ESL_PORT   # FreeSWITCH ESL port (default: 8021)
+BBBTRANSCRIPT_FREESWITCH_ESL_PASSWORD # FreeSWITCH ESL password (set in freeswitch/autoload_configs/event_socket.conf.xml)
+BBBTRANSCRIPT_FREESWITCH_FORK_PORT  # local WebSocket port for mod_audio_fork stream (default: 0 = ephemeral)
 ```
 
 ---
@@ -236,10 +325,15 @@ garbage-collected.
 or logged. Only metadata (meetingId, sequenceNumber, timestamp) appears
 in logs.
 
-**LiveKit token:** The LiveKit JWT is generated by bbb-ai-bot (which has
-access to the LiveKit API secret) and passed to bbb-transcript-agent in the
-session start payload. bbb-transcript-agent never holds the LiveKit API
-secret directly.
+**LiveKit token:** The LiveKit JWT is generated server-side by bbb-transcript-agent
+itself using `BBBTRANSCRIPT_LIVEKIT_API_KEY` and `BBBTRANSCRIPT_LIVEKIT_API_SECRET`.
+These credentials are held only in the transcript-agent process environment and
+are never forwarded to bbb-ai-bot or the browser.
+
+**FreeSWITCH ESL password:** The ESL password grants administrative access to
+FreeSWITCH. It must be stored in `BBBTRANSCRIPT_FREESWITCH_ESL_PASSWORD` and
+never logged or forwarded. The connection to ESL is local-only
+(127.0.0.1:8021 by default) and never crosses a network boundary.
 
 ---
 
@@ -248,6 +342,9 @@ secret directly.
 | Failure | Behaviour |
 |---|---|
 | LiveKit connection drops | LiveKitConnector reconnects with exponential backoff. Session remains active. |
+| FreeSWITCH ESL connection drops | FreeSwitchConnector reconnects with exponential backoff. Audio paused until reconnected. |
+| Presenter leaves FreeSWITCH conference | Audio ingestion pauses. Resumes when a moderator rejoins the conference. |
+| mod_audio_fork not installed | FreeSwitchConnector logs error at session start; session is created but produces no audio. |
 | Whisper API timeout | Chunk is skipped. Log metadata. Session continues. |
 | Whisper returns empty text | Chunk is skipped silently. No POST to bbb-ai-bot. |
 | bbb-ai-bot unreachable | One retry after 2s. Drop chunk. Log warning. |
@@ -259,25 +356,37 @@ secret directly.
 ## Deployment
 
 bbb-transcript-agent runs as an independent Node.js process alongside
-bbb-ai-bot. It requires network access to:
+bbb-ai-bot on the same server as BBB. It requires network access to:
 
-- LiveKit server (WSS)
+- **LiveKit** (WSS) — when using the LiveKit audio source
+- **FreeSWITCH ESL** (127.0.0.1:8021) — when using the FreeSWITCH audio source; local-only
 - Whisper API or local Whisper endpoint (HTTPS/HTTP)
 - bbb-ai-bot (HTTP, internal network)
 
 It does not require access to BBB APIs, Redis, or any database.
 
 ```
-[ bbb-ai-bot ]         ← sends /session/start, /session/end
+[ bbb-ai-bot ]
       |
+      | POST /session/start (audioSource: livekit | freeswitch)
+      | POST /session/end
       v
-[ bbb-transcript-agent ]   ← sends /transcript/chunk
-      |                    ← connects to LiveKit
+[ bbb-transcript-agent ]
+      |                      ← POST /transcript/chunk
       v
-[ LiveKit ]            ← audio stream source
-      |
-      v
-[ Whisper ]            ← transcription
+[ bbb-ai-bot → EngagementManager → BBB chat ]
+
+Audio source (selected per session):
+
+  LiveKit path:               FreeSWITCH path:
+  ┌─────────────┐             ┌──────────────────────┐
+  │   LiveKit   │             │ FreeSWITCH (ESL 8021)│
+  │  (WSS room) │             │  mod_audio_fork       │
+  └──────┬──────┘             └──────────┬───────────┘
+         │ PCM frames                    │ PCM frames (WebSocket)
+         └──────────────┬────────────────┘
+                        v
+               [ AudioBuffer → WhisperClient → TranscriptChunkSender ]
 ```
 
 ---

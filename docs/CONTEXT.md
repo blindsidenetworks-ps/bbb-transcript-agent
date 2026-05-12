@@ -1,8 +1,8 @@
 # bbb-transcript-agent — Context Document
 
-**Version:** 0.1.0
-**Status:** Pre-implementation
-**Last updated:** 2026-04
+**Version:** 0.2.0
+**Status:** Active development
+**Last updated:** 2026-05-12
 
 ---
 
@@ -29,7 +29,8 @@ good moment to ask a question has arrived.
 
 bbb-transcript-agent solves this by:
 
-1. Tapping the lecturer's live audio via LiveKit
+1. Tapping the lecturer's live audio — via LiveKit or FreeSWITCH, depending
+   on how the BBB server is configured
 2. Transcribing it in near-real-time using Whisper
 3. Forwarding transcript chunks to bbb-ai-bot on a rolling basis
 4. Allowing bbb-ai-bot to detect topic shifts and fire engagement questions
@@ -44,9 +45,14 @@ direct relationship with BBB chat, the LLM, or the LMS. It is a focused
 audio pipeline that produces text and hands it off.
 
 ```
-LiveKit (BBB audio infrastructure)
+BBB audio infrastructure
   |
-  | LiveKit Server SDK — passive audio subscription
+  ├─ LiveKit path (when BBB uses LiveKit for WebRTC audio)
+  │    LiveKit Server SDK — passive audio subscription
+  │
+  └─ FreeSWITCH path (default BBB 3.x audio stack)
+       ESL connection + mod_audio_fork — presenter channel audio
+  |
   v
 bbb-transcript-agent          ← this service
   |
@@ -58,6 +64,10 @@ bbb-ai-bot → EngagementManager → BotClient → BBB public chat
 The service is **session-scoped**: it starts when bbb-ai-bot notifies it that
 a meeting has begun, and stops when the meeting ends. It holds no persistent
 state between sessions.
+
+The audio source backend is selected per-session via the `audioSource` field
+in the `/session/start` payload (`"livekit"` or `"freeswitch"`). Both
+backends deliver the same PCM audio frames to the same downstream pipeline.
 
 ---
 
@@ -89,11 +99,18 @@ the current actuator payload builder only forwards the core bot fields
 `engagementEnabled`, `engagementIntervalSeconds`, or `engagementMode` are
 not currently propagated downstream.
 
+### FreeSWITCH
+When using the FreeSWITCH audio source, bbb-transcript-agent connects directly
+to FreeSWITCH's Event Socket Layer (ESL) on the same host. This is the only
+direct runtime dependency on the BBB server infrastructure itself (as opposed
+to separate services). The ESL connection uses the same password that BBB's
+own internal services use, and it operates on the loopback interface only.
+
 ### bbb-bot
-bbb-transcript-agent does not use or import bbb-bot. It connects to LiveKit
-directly using the LiveKit SDK. BBB audio infrastructure (LiveKit) and BBB
-chat infrastructure (GraphQL/WebSocket) are separate systems, so there is no
-shared client.
+bbb-transcript-agent does not use or import bbb-bot. It connects to the audio
+source (LiveKit SDK or FreeSWITCH ESL) directly. BBB audio infrastructure and
+BBB chat infrastructure (GraphQL/WebSocket) are separate systems, so there is
+no shared client.
 
 ### plugin-ai-participant (browser plugin)
 bbb-transcript-agent has no relationship with the browser plugin. The plugin
@@ -126,8 +143,11 @@ to accept and propagate fields such as `engagementEnabled`,
 **Stateless between sessions.** All session state is discarded when a session
 ends. No transcript content is written to disk or database.
 
-**Lecturer audio only.** The service subscribes to the presenter/moderator
-track only. Student audio is never captured or transcribed.
+**Lecturer audio only.** The service captures only the presenter/moderator
+audio track. In the LiveKit path this is a single subscriber to the
+presenter's track. In the FreeSWITCH path this is a fork of the presenter's
+conference channel — not the mixed conference output. Student audio is never
+captured or transcribed.
 
 **No direct LLM access.** This service does not call any AI provider. It
 produces raw text and nothing else.
