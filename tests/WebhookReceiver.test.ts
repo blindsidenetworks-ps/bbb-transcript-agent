@@ -206,6 +206,91 @@ describe('WebhookReceiver — GET /sessions/active', () => {
     });
 });
 
+describe('WebhookReceiver — FreeSWITCH audio source', () => {
+    let server: Server;
+    let baseUrl: string;
+    const originalEnv = {
+        secret: process.env.BBBTRANSCRIPT_WEBHOOK_SECRET,
+        fswPassword: process.env.BBBTRANSCRIPT_FREESWITCH_ESL_PASSWORD,
+        lkUrl: process.env.BBBTRANSCRIPT_LIVEKIT_URL,
+        lkKey: process.env.BBBTRANSCRIPT_LIVEKIT_API_KEY,
+        lkSecret: process.env.BBBTRANSCRIPT_LIVEKIT_API_SECRET,
+    };
+
+    beforeEach(async () => {
+        const { app } = buildApp('');
+        process.env.BBBTRANSCRIPT_FREESWITCH_ESL_PASSWORD = 'test-fsw-password';
+        ({ server, baseUrl } = await startServer(app));
+    });
+
+    afterEach(async () => {
+        await closeServer(server);
+        process.env.BBBTRANSCRIPT_WEBHOOK_SECRET = originalEnv.secret;
+        process.env.BBBTRANSCRIPT_FREESWITCH_ESL_PASSWORD = originalEnv.fswPassword;
+        process.env.BBBTRANSCRIPT_LIVEKIT_URL = originalEnv.lkUrl;
+        process.env.BBBTRANSCRIPT_LIVEKIT_API_KEY = originalEnv.lkKey;
+        process.env.BBBTRANSCRIPT_LIVEKIT_API_SECRET = originalEnv.lkSecret;
+    });
+
+    it('POST /session/start with audioSource=freeswitch returns 200', async () => {
+        const res = await fetch(`${baseUrl}/session/start`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ ...VALID_PAYLOAD, audioSource: 'freeswitch' }),
+        });
+        const body = await res.json();
+        expect(res.status).toBe(200);
+        expect(body.meetingId).toBe(VALID_PAYLOAD.meetingId);
+    });
+
+    it('POST /session/start with audioSource=freeswitch succeeds without LiveKit env vars', async () => {
+        delete process.env.BBBTRANSCRIPT_LIVEKIT_URL;
+        delete process.env.BBBTRANSCRIPT_LIVEKIT_API_KEY;
+        delete process.env.BBBTRANSCRIPT_LIVEKIT_API_SECRET;
+
+        const res = await fetch(`${baseUrl}/session/start`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ ...VALID_PAYLOAD, audioSource: 'freeswitch' }),
+        });
+        expect(res.status).toBe(200);
+    });
+
+    it('POST /session/start with audioSource=freeswitch returns 400 when ESL password is missing', async () => {
+        delete process.env.BBBTRANSCRIPT_FREESWITCH_ESL_PASSWORD;
+
+        const res = await fetch(`${baseUrl}/session/start`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ ...VALID_PAYLOAD, audioSource: 'freeswitch' }),
+        });
+        const body = await res.json() as { code: string };
+        expect(res.status).toBe(400);
+        expect(body.code).toBe('FREESWITCH_CONFIG_MISSING');
+    });
+
+    it('POST /session/start with default audioSource still uses LiveKit path', async () => {
+        // LiveKit env vars are set by buildApp(); leaving them in place
+        const res = await fetch(`${baseUrl}/session/start`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(VALID_PAYLOAD), // no audioSource → defaults to 'livekit'
+        });
+        expect(res.status).toBe(200);
+    });
+
+    it('POST /session/start with invalid audioSource value returns 422', async () => {
+        const res = await fetch(`${baseUrl}/session/start`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ ...VALID_PAYLOAD, audioSource: 'invalid-source' }),
+        });
+        const body = await res.json() as { code: string };
+        expect(res.status).toBe(422);
+        expect(body.code).toBe('INVALID_REQUEST_PAYLOAD');
+    });
+});
+
 describe('WebhookReceiver — Bearer token authentication', () => {
     let server: Server;
     let baseUrl: string;

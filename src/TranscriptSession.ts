@@ -3,9 +3,11 @@
 import { AccessToken } from 'livekit-server-sdk';
 import { Logger } from './logger.js';
 import type { SessionStartPayload } from './types.js';
+import type { AudioSourceConnector } from './AudioSourceConnector.js';
 import { AudioBuffer } from './AudioBuffer.js';
 import { WhisperClient } from './WhisperClient.js';
 import { LiveKitConnector } from './LiveKitConnector.js';
+import { FreeSwitchConnector } from './FreeSwitchConnector.js';
 import { TranscriptChunkSender } from './TranscriptChunkSender.js';
 
 const logger = new Logger('TranscriptSession');
@@ -18,7 +20,7 @@ export class TranscriptSession {
     private readonly audioBuffer = new AudioBuffer();
     private readonly sender = new TranscriptChunkSender();
     private whisperClient: WhisperClient | null = null;
-    private connector: LiveKitConnector | null = null;
+    private connector: AudioSourceConnector | null = null;
     private intervalId: ReturnType<typeof setInterval> | null = null;
     private sequenceNumber = 0;
 
@@ -28,25 +30,33 @@ export class TranscriptSession {
     }
 
     async start(): Promise<void> {
-        logger.info('Session started', { meetingId: this.meetingId });
+        logger.info('Session started', { meetingId: this.meetingId, audioSource: this.payload.audioSource });
 
-        const livekitUrl = process.env.BBBTRANSCRIPT_LIVEKIT_URL?.trim() ?? '';
-        if (!livekitUrl) {
-            throw new Error('BBBTRANSCRIPT_LIVEKIT_URL is not set');
+        const onAudioFrame = (pcm: Buffer): void => {
+            this.audioBuffer.append(pcm);
+        };
+
+        const audioSource = this.payload.audioSource ?? 'livekit';
+        if (audioSource === 'freeswitch') {
+            this.connector = new FreeSwitchConnector(this.meetingId, onAudioFrame);
+        } else {
+            const livekitUrl = process.env.BBBTRANSCRIPT_LIVEKIT_URL?.trim() ?? '';
+            if (!livekitUrl) {
+                throw new Error('BBBTRANSCRIPT_LIVEKIT_URL is not set');
+            }
+            const livekitToken = await this.generateToken();
+            this.connector = new LiveKitConnector(
+                livekitUrl,
+                livekitToken,
+                this.payload.presenterIdentity,
+                onAudioFrame,
+            );
         }
 
-        const livekitToken = await this.generateToken();
-
-        this.connector = new LiveKitConnector(
-            livekitUrl,
-            livekitToken,
-            this.payload.presenterIdentity,
-            (pcm) => this.audioBuffer.append(pcm),
-        );
-
         this.connector.connect().catch((err: unknown) => {
-            logger.error('LiveKit connect failed', {
+            logger.error('Audio source connect failed', {
                 meetingId: this.meetingId,
+                audioSource,
                 error: err instanceof Error ? err.message : String(err),
             });
         });
@@ -81,7 +91,6 @@ export class TranscriptSession {
         this.connector?.disconnect();
         this.connector = null;
 
-        // discard any buffered audio
         if (!this.audioBuffer.isEmpty()) {
             this.audioBuffer.flush();
         }

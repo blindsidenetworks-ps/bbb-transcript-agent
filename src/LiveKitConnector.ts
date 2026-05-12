@@ -3,13 +3,14 @@
 import { Room, RoomEvent, AudioStream, TrackKind } from '@livekit/rtc-node';
 import type { Track } from '@livekit/rtc-node';
 import { Logger } from './logger.js';
+import type { AudioSourceConnector } from './AudioSourceConnector.js';
 
 const logger = new Logger('LiveKitConnector');
 
 const BACKOFF_INITIAL_MS = 1_000;
 const BACKOFF_MAX_MS = 30_000;
 
-export class LiveKitConnector {
+export class LiveKitConnector implements AudioSourceConnector {
     private readonly livekitUrl: string;
     private readonly livekitToken: string;
     private readonly presenterIdentity: string;

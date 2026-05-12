@@ -10,12 +10,10 @@ import { WebhookReceiver } from './WebhookReceiver.js';
 const DEFAULT_PORT = 4000;
 const logger = new Logger('bbb-transcript-agent');
 
+// LiveKit and FreeSWITCH credentials are validated per-session in WebhookReceiver.
 const REQUIRED_ENV_VARS = [
     'BBBTRANSCRIPT_WEBHOOK_SECRET',
     'BBBTRANSCRIPT_WHISPER_PROVIDER',
-    'BBBTRANSCRIPT_LIVEKIT_API_KEY',
-    'BBBTRANSCRIPT_LIVEKIT_API_SECRET',
-    'BBBTRANSCRIPT_LIVEKIT_URL',
     'BBBTRANSCRIPT_AIBOT_URL',
     'BBBTRANSCRIPT_AIBOT_SECRET',
 ];

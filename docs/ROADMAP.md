@@ -1,7 +1,7 @@
 # bbb-transcript-agent — Roadmap and Implementation Plan
 
 **Version:** 0.1.0
-**Status:** In progress (Step 9 of 9)
+**Status:** Complete (all 9 steps done)
 **Last updated:** 2026-05-12 (Step 9 added — FreeSWITCH audio source)
 
 ---
@@ -17,7 +17,7 @@
 - [x] **Step 6A** — bbb-plugin-server: optional LMS engagement payload extension
 - [x] **Step 7** — bbb-ai-bot: EngagementManager (TranscriptBuffer, TriggerScheduler, engagement skill)
 - [x] **Step 8** — Integration testing + hardening (end-to-end, edge cases, optional UI indicator)
-- [ ] **Step 9** — FreeSWITCH audio source (AudioSourceConnector interface, FreeSwitchConnector, dual-backend support)
+- [x] **Step 9** — FreeSWITCH audio source (AudioSourceConnector interface, FreeSwitchConnector, dual-backend support)
 
 ---
 
@@ -759,7 +759,7 @@ unchanged in behaviour.
 | 6A | bbb-plugin-server | Optional transcript engagement payload propagation | ✓ Done |
 | 7 | bbb-ai-bot | EngagementManager + engagement skill | ✓ Done |
 | 8 | Both | Integration testing + hardening | ✓ Done |
-| 9 | bbb-transcript-agent | FreeSWITCH audio source (ESL + mod\_audio\_fork) | Pending |
+| 9 | bbb-transcript-agent | FreeSWITCH audio source (ESL + mod\_audio\_fork) | ✓ Done |
 
 Each step builds on the previous. Steps 1–5 can be completed and tested
 independently of any bbb-ai-bot changes. Steps 6–7 can begin once Step 5

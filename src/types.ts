@@ -5,6 +5,7 @@ import { z } from 'zod';
 export const SessionStartPayloadSchema = z.object({
     meetingId: z.string().min(1),
     presenterIdentity: z.string().min(1),
+    audioSource: z.enum(['livekit', 'freeswitch']).default('livekit'),
     subject: z.string().optional(),
     language: z.string().optional(),
 });
