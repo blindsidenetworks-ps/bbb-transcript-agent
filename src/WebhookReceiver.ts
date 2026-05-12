@@ -48,6 +48,20 @@ export class WebhookReceiver {
                 return;
             }
 
+            const lkUrl = process.env.BBBTRANSCRIPT_LIVEKIT_URL?.trim();
+            const lkKey = process.env.BBBTRANSCRIPT_LIVEKIT_API_KEY?.trim();
+            const lkSecret = process.env.BBBTRANSCRIPT_LIVEKIT_API_SECRET?.trim();
+            if (!lkUrl || !lkKey || !lkSecret) {
+                const missingVars = [
+                    !lkUrl && 'BBBTRANSCRIPT_LIVEKIT_URL',
+                    !lkKey && 'BBBTRANSCRIPT_LIVEKIT_API_KEY',
+                    !lkSecret && 'BBBTRANSCRIPT_LIVEKIT_API_SECRET',
+                ].filter(Boolean).join(', ');
+                logger.error('/session/start rejected: LiveKit config missing', { missingVars });
+                res.status(400).json({ error: `LiveKit configuration missing: ${missingVars}`, code: 'LIVEKIT_CONFIG_MISSING' });
+                return;
+            }
+
             try {
                 this.registry.create(parsed.data);
                 logger.info('/session/start accepted', { meetingId: parsed.data.meetingId });

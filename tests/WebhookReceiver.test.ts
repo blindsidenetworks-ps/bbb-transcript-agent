@@ -14,6 +14,10 @@ const VALID_PAYLOAD = {
 
 function buildApp(webhookSecret: string): { app: express.Application; registry: SessionRegistry } {
     process.env.BBBTRANSCRIPT_WEBHOOK_SECRET = webhookSecret;
+    // Satisfy the LiveKit credential pre-check added in Step 8 hardening
+    process.env.BBBTRANSCRIPT_LIVEKIT_URL = 'wss://livekit.test';
+    process.env.BBBTRANSCRIPT_LIVEKIT_API_KEY = 'test-key';
+    process.env.BBBTRANSCRIPT_LIVEKIT_API_SECRET = 'test-secret';
     const registry = new SessionRegistry();
     const receiver = new WebhookReceiver(registry);
     const app = express();

@@ -10,10 +10,30 @@ import { WebhookReceiver } from './WebhookReceiver.js';
 const DEFAULT_PORT = 4000;
 const logger = new Logger('bbb-transcript-agent');
 
+const REQUIRED_ENV_VARS = [
+    'BBBTRANSCRIPT_WEBHOOK_SECRET',
+    'BBBTRANSCRIPT_WHISPER_PROVIDER',
+    'BBBTRANSCRIPT_LIVEKIT_API_KEY',
+    'BBBTRANSCRIPT_LIVEKIT_API_SECRET',
+    'BBBTRANSCRIPT_LIVEKIT_URL',
+    'BBBTRANSCRIPT_AIBOT_URL',
+    'BBBTRANSCRIPT_AIBOT_SECRET',
+];
+
 async function main(): Promise<void> {
     loadEnv({ path: path.join(process.cwd(), '.env') });
 
+    const missing = REQUIRED_ENV_VARS.filter((v) => !process.env[v]?.trim());
+    if (missing.length > 0) {
+        throw new Error(
+            `Missing required environment variables:\n${missing.map((v) => `  - ${v}`).join('\n')}\n` +
+            `Set these in your .env file or environment before starting.`,
+        );
+    }
+
+    const startedAt = Date.now();
     const port = parseInt(process.env.BBBTRANSCRIPT_PORT ?? '', 10) || DEFAULT_PORT;
+    const webhookSecret = process.env.BBBTRANSCRIPT_WEBHOOK_SECRET ?? '';
 
     const registry = new SessionRegistry();
     const webhookReceiver = new WebhookReceiver(registry);
@@ -23,6 +43,20 @@ async function main(): Promise<void> {
 
     app.get('/health', (_req, res) => {
         res.json({ status: 'ok', service: 'bbb-transcript-agent', activeSessions: registry.activeCount() });
+    });
+
+    app.get('/health/detailed', (req, res) => {
+        const authHeader = req.headers.authorization;
+        const [scheme, token] = authHeader?.split(' ') ?? [];
+        if (!webhookSecret || scheme !== 'Bearer' || token !== webhookSecret) {
+            res.status(401).json({ error: 'Authorization required' });
+            return;
+        }
+        res.json({
+            status: 'ok',
+            activeSessions: registry.activeCount(),
+            uptime: Math.floor((Date.now() - startedAt) / 1000),
+        });
     });
 
     app.use('/', webhookReceiver.getRouter());

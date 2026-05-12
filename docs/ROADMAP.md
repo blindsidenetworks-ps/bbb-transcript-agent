@@ -1,8 +1,8 @@
 # bbb-transcript-agent — Roadmap and Implementation Plan
 
 **Version:** 0.1.0
-**Status:** In progress (Step 8 of 8)
-**Last updated:** 2026-05-12 (Step 7 done)
+**Status:** Complete (all 8 steps done)
+**Last updated:** 2026-05-12 (Step 8 done)
 
 ---
 
@@ -16,7 +16,7 @@
 - [x] **Step 6** — bbb-ai-bot: POST /transcript/chunk + TranscriptForwarder + BotSession.onTranscriptChunk
 - [x] **Step 6A** — bbb-plugin-server: optional LMS engagement payload extension
 - [x] **Step 7** — bbb-ai-bot: EngagementManager (TranscriptBuffer, TriggerScheduler, engagement skill)
-- [ ] **Step 8** — Integration testing + hardening (end-to-end, edge cases, optional UI indicator)
+- [x] **Step 8** — Integration testing + hardening (end-to-end, edge cases, optional UI indicator)
 
 ---
 
@@ -508,7 +508,7 @@ Task: Implement EngagementManager and the engagement skill.
 
 ---
 
-### Step 8 — Integration Testing and Hardening
+### ~~Step 8 — Integration Testing and Hardening~~ ✓ DONE
 
 **Scope:** End-to-end test with a real BBB session and LiveKit audio.
 Fix edge cases. Add the engagement mode indicator to the browser plugin
@@ -576,7 +576,7 @@ Task: Integration test, edge case fixes, and optional UI indicator.
 | 6 | bbb-ai-bot | Transcript endpoint + session forwarding | ✓ Done |
 | 6A | bbb-plugin-server | Optional transcript engagement payload propagation | ✓ Done |
 | 7 | bbb-ai-bot | EngagementManager + engagement skill | ✓ Done |
-| 8 | Both | Integration testing + hardening | Pending |
+| 8 | Both | Integration testing + hardening | ✓ Done |
 
 Each step builds on the previous. Steps 1–5 can be completed and tested
 independently of any bbb-ai-bot changes. Steps 6–7 can begin once Step 5
