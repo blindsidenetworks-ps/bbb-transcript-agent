@@ -1,5 +1,6 @@
 // TranscriptSession.ts — one instance per active meeting
 
+import { AccessToken } from 'livekit-server-sdk';
 import { Logger } from './logger.js';
 import type { SessionStartPayload } from './types.js';
 import { AudioBuffer } from './AudioBuffer.js';
@@ -26,12 +27,19 @@ export class TranscriptSession {
         this.payload = payload;
     }
 
-    start(): void {
+    async start(): Promise<void> {
         logger.info('Session started', { meetingId: this.meetingId });
 
+        const livekitUrl = process.env.BBBTRANSCRIPT_LIVEKIT_URL?.trim() ?? '';
+        if (!livekitUrl) {
+            throw new Error('BBBTRANSCRIPT_LIVEKIT_URL is not set');
+        }
+
+        const livekitToken = await this.generateToken();
+
         this.connector = new LiveKitConnector(
-            this.payload.livekitUrl,
-            this.payload.livekitToken,
+            livekitUrl,
+            livekitToken,
             this.payload.presenterIdentity,
             (pcm) => this.audioBuffer.append(pcm),
         );
@@ -47,6 +55,19 @@ export class TranscriptSession {
             process.env.BBBTRANSCRIPT_CHUNK_INTERVAL_MS ?? DEFAULT_CHUNK_INTERVAL_MS,
         );
         this.intervalId = setInterval(() => void this.onTick(), intervalMs);
+    }
+
+    private async generateToken(): Promise<string> {
+        const apiKey = process.env.BBBTRANSCRIPT_LIVEKIT_API_KEY?.trim() ?? '';
+        const apiSecret = process.env.BBBTRANSCRIPT_LIVEKIT_API_SECRET?.trim() ?? '';
+        if (!apiKey || !apiSecret) {
+            throw new Error('BBBTRANSCRIPT_LIVEKIT_API_KEY and BBBTRANSCRIPT_LIVEKIT_API_SECRET must be set');
+        }
+        const token = new AccessToken(apiKey, apiSecret, {
+            identity: `bbb-transcript-agent-${this.meetingId}`,
+        });
+        token.addGrant({ roomJoin: true, room: this.meetingId, canPublish: false, canSubscribe: true });
+        return token.toJwt();
     }
 
     stop(): void {

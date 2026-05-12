@@ -4,8 +4,6 @@ import { z } from 'zod';
 
 export const SessionStartPayloadSchema = z.object({
     meetingId: z.string().min(1),
-    livekitUrl: z.string().min(1),
-    livekitToken: z.string().min(1),
     presenterIdentity: z.string().min(1),
     subject: z.string().optional(),
     language: z.string().optional(),

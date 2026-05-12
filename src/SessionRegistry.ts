@@ -2,6 +2,9 @@
 
 import { TranscriptSession } from './TranscriptSession.js';
 import type { SessionStartPayload } from './types.js';
+import { Logger } from './logger.js';
+
+const logger = new Logger('SessionRegistry');
 
 export class ConflictError extends Error {
     readonly statusCode = 409;
@@ -20,7 +23,12 @@ export class SessionRegistry {
         }
         const session = new TranscriptSession(payload);
         this.sessions.set(payload.meetingId, session);
-        session.start();
+        void session.start().catch((err: unknown) => {
+            logger.error('Session start failed', {
+                meetingId: payload.meetingId,
+                error: err instanceof Error ? err.message : String(err),
+            });
+        });
         return session;
     }
 
