@@ -4,6 +4,7 @@
 declare module 'modesl' {
     interface EslEvent {
         getHeader(name: string): string | undefined;
+        getBody(): string;
     }
 
     class Connection {

@@ -29,7 +29,10 @@ export class TranscriptChunkSender {
         });
 
         const success = await this.post(body);
-        if (success) return;
+        if (success) {
+            logger.info('Chunk delivered to bbb-ai-bot', { meetingId, sequenceNumber });
+            return;
+        }
 
         // Wait then retry once
         await new Promise<void>((resolve) => setTimeout(resolve, RETRY_DELAY_MS));

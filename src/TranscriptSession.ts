@@ -38,7 +38,11 @@ export class TranscriptSession {
 
         const audioSource = this.payload.audioSource ?? 'livekit';
         if (audioSource === 'freeswitch') {
-            this.connector = new FreeSwitchConnector(this.meetingId, onAudioFrame);
+            this.connector = new FreeSwitchConnector(
+                this.meetingId,
+                onAudioFrame,
+                this.payload.freeswitchConferenceName,
+            );
         } else {
             const livekitUrl = process.env.BBBTRANSCRIPT_LIVEKIT_URL?.trim() ?? '';
             if (!livekitUrl) {
@@ -97,17 +101,25 @@ export class TranscriptSession {
     }
 
     private async onTick(): Promise<void> {
-        if (this.audioBuffer.isEmpty()) return;
+        if (this.audioBuffer.isEmpty()) {
+            logger.info('Tick: audio buffer empty, skipping', { meetingId: this.meetingId });
+            return;
+        }
 
+        logger.info('Tick: flushing audio to Whisper', { meetingId: this.meetingId });
         const wav = this.audioBuffer.flush();
         try {
             if (!this.whisperClient) {
                 this.whisperClient = new WhisperClient();
             }
             const text = await this.whisperClient.transcribe(wav);
-            if (!text) return;
+            if (!text) {
+                logger.debug('Tick: audio present but Whisper returned empty text', { meetingId: this.meetingId });
+                return;
+            }
 
             const seqNo = this.sequenceNumber++;
+            logger.info('Transcript chunk ready', { meetingId: this.meetingId, seq: seqNo, chars: text.length, text });
             await this.sender.send(this.meetingId, text, seqNo);
         } catch (err) {
             logger.error('Transcription tick failed', {

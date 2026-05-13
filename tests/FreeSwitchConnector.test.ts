@@ -48,8 +48,14 @@ vi.mock('modesl', () => {
             this.subscribed.push(events);
         }
 
-        api(command: string): void {
-            this.apiCalls.push(command);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        api(command: string, callback?: (result: any) => void): void {
+            if (command.includes(' list')) {
+                // Conference list query — fire callback with empty response, don't track as audio fork call.
+                callback?.({ getBody: () => '-ERR Conference not found\n' });
+            } else {
+                this.apiCalls.push(command);
+            }
         }
 
         end(): void {
@@ -141,13 +147,13 @@ describe('FreeSwitchConnector', () => {
         connector.disconnect();
     });
 
-    it('issues uuid_audio_fork when a moderator joins the matching conference', async () => {
+    it('issues uuid_audio_fork when a participant starts talking in the matching conference', async () => {
         const connector = new FreeSwitchConnector('conf-42', vi.fn());
         await connectAndReady(connector);
 
         state.mockConn.emit(
             'esl::event::CUSTOM::*',
-            buildMemberEvent('add-member', 'conf-42', 'uuid-abc', 'moderator'),
+            buildMemberEvent('start-talking', 'conf-42', 'uuid-abc', 'member'),
         );
 
         expect(state.mockConn.apiCalls.length).toBe(1);
@@ -158,13 +164,13 @@ describe('FreeSwitchConnector', () => {
         connector.disconnect();
     });
 
-    it('does NOT issue uuid_audio_fork for a non-moderator member', async () => {
+    it('does NOT issue uuid_audio_fork on add-member alone (requires start-talking)', async () => {
         const connector = new FreeSwitchConnector('conf-42', vi.fn());
         await connectAndReady(connector);
 
         state.mockConn.emit(
             'esl::event::CUSTOM::*',
-            buildMemberEvent('add-member', 'conf-42', 'uuid-student', 'listener'),
+            buildMemberEvent('add-member', 'conf-42', 'uuid-student', 'member'),
         );
 
         expect(state.mockConn.apiCalls.length).toBe(0);
@@ -178,7 +184,7 @@ describe('FreeSwitchConnector', () => {
 
         state.mockConn.emit(
             'esl::event::CUSTOM::*',
-            buildMemberEvent('add-member', 'conf-99', 'uuid-other', 'moderator'),
+            buildMemberEvent('start-talking', 'conf-99', 'uuid-other', 'member'),
         );
 
         expect(state.mockConn.apiCalls.length).toBe(0);
@@ -206,20 +212,20 @@ describe('FreeSwitchConnector', () => {
         connector.disconnect();
     });
 
-    it('stops the audio fork when the moderator leaves', async () => {
+    it('stops the audio fork when the speaker leaves', async () => {
         const connector = new FreeSwitchConnector('conf-42', vi.fn());
         await connectAndReady(connector);
 
         state.mockConn.emit(
             'esl::event::CUSTOM::*',
-            buildMemberEvent('add-member', 'conf-42', 'uuid-mod', 'moderator'),
+            buildMemberEvent('start-talking', 'conf-42', 'uuid-mod', 'member'),
         );
         expect(state.mockConn.apiCalls.length).toBe(1);
         expect(state.mockConn.apiCalls[0]).toContain('start');
 
         state.mockConn.emit(
             'esl::event::CUSTOM::*',
-            buildMemberEvent('del-member', 'conf-42', 'uuid-mod', 'moderator'),
+            buildMemberEvent('del-member', 'conf-42', 'uuid-mod', 'member'),
         );
         expect(state.mockConn.apiCalls.length).toBe(2);
         expect(state.mockConn.apiCalls[1]).toContain('stop');
@@ -233,12 +239,12 @@ describe('FreeSwitchConnector', () => {
 
         state.mockConn.emit(
             'esl::event::CUSTOM::*',
-            buildMemberEvent('add-member', 'conf-42', 'uuid-mod', 'moderator'),
+            buildMemberEvent('start-talking', 'conf-42', 'uuid-mod', 'member'),
         );
 
         state.mockConn.emit(
             'esl::event::CUSTOM::*',
-            buildMemberEvent('del-member', 'conf-42', 'uuid-other', 'listener'),
+            buildMemberEvent('del-member', 'conf-42', 'uuid-other', 'member'),
         );
 
         expect(state.mockConn.apiCalls.length).toBe(1);

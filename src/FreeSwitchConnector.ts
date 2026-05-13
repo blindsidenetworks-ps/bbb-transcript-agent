@@ -13,6 +13,7 @@ const BACKOFF_MAX_MS = 30_000;
 
 export class FreeSwitchConnector implements AudioSourceConnector {
     private readonly meetingId: string;
+    private readonly conferenceName: string;
     private readonly onAudioFrame: (pcm: Buffer) => void;
     private readonly eslHost: string;
     private readonly eslPort: number;
@@ -25,8 +26,9 @@ export class FreeSwitchConnector implements AudioSourceConnector {
     private wssPort = 0;
     private presenterUuid: string | null = null;
 
-    constructor(meetingId: string, onAudioFrame: (pcm: Buffer) => void) {
+    constructor(meetingId: string, onAudioFrame: (pcm: Buffer) => void, conferenceName?: string) {
         this.meetingId = meetingId;
+        this.conferenceName = conferenceName ?? meetingId;
         this.onAudioFrame = onAudioFrame;
         this.eslHost = process.env.BBBTRANSCRIPT_FREESWITCH_ESL_HOST?.trim() ?? '127.0.0.1';
         this.eslPort = parseInt(process.env.BBBTRANSCRIPT_FREESWITCH_ESL_PORT ?? '8021', 10);
@@ -107,7 +109,9 @@ export class FreeSwitchConnector implements AudioSourceConnector {
                         host: this.eslHost,
                         port: this.eslPort,
                         meetingId: this.meetingId,
+                        watchingConference: this.conferenceName,
                     });
+                    this.queryExistingMembers();
                     settle(resolve);
                 },
             );
@@ -118,23 +122,56 @@ export class FreeSwitchConnector implements AudioSourceConnector {
         });
     }
 
+    // Called once after ESL connects to catch moderators already in the conference.
+    // FreeSWITCH conference list line format (semicolon-separated):
+    //   <id>;<codec>;<uuid>;<caller-id-name>;<caller-id-num>;<flags>;<...>
+    //   flags field (index 5) contains pipe-separated values e.g. "hear|speak|moderator|floor"
+    private queryExistingMembers(): void {
+        if (!this.eslConn) return;
+        this.eslConn.api(`conference ${this.conferenceName} list`, (result) => {
+            const raw = result.getBody();
+            logger.info('conference list result', { meetingId: this.meetingId, conferenceName: this.conferenceName, raw });
+            for (const line of raw.split('\n')) {
+                const parts = line.split(';');
+                if (parts.length < 6) continue;
+                const uuid = parts[2]?.trim();
+                if (!uuid || this.presenterUuid) continue;
+                logger.info('Found existing member in conference, starting audio fork', {
+                    meetingId: this.meetingId,
+                    conferenceName: this.conferenceName,
+                    uuid,
+                });
+                this.presenterUuid = uuid;
+                this.startAudioFork(uuid);
+            }
+        });
+    }
+
     private handleConferenceEvent(evt: import('modesl').EslEvent): void {
         const subclass = evt.getHeader('Event-Subclass');
         const action = evt.getHeader('Action');
         const confName = evt.getHeader('Conference-Name');
 
         if (subclass !== 'conference::maintenance') return;
-        if (confName !== this.meetingId) return;
 
-        if (action === 'add-member') {
-            const memberType = evt.getHeader('Member-Type') ?? evt.getHeader('Caller-Role');
-            if (memberType !== 'moderator') return;
+        logger.info('conference event received', {
+            meetingId: this.meetingId,
+            confName,
+            action,
+            memberType: evt.getHeader('Member-Type'),
+            callerRole: evt.getHeader('Caller-Role'),
+            uuid: evt.getHeader('Channel-Call-UUID'),
+            watching: this.conferenceName,
+        });
 
+        if (confName !== this.conferenceName) return;
+
+        if (action === 'start-talking') {
             const uuid = evt.getHeader('Channel-Call-UUID');
-            if (!uuid) return;
-
-            logger.info('Moderator joined conference, starting audio fork', {
+            if (!uuid || this.presenterUuid) return; // already forking someone
+            logger.info('Participant started talking, starting audio fork', {
                 meetingId: this.meetingId,
+                conferenceName: this.conferenceName,
                 uuid,
             });
             this.presenterUuid = uuid;
@@ -142,7 +179,7 @@ export class FreeSwitchConnector implements AudioSourceConnector {
         } else if (action === 'del-member') {
             const uuid = evt.getHeader('Channel-Call-UUID');
             if (uuid && uuid === this.presenterUuid) {
-                logger.info('Moderator left conference, stopping audio fork', {
+                logger.info('Presenter left conference, stopping audio fork', {
                     meetingId: this.meetingId,
                     uuid,
                 });
@@ -154,14 +191,17 @@ export class FreeSwitchConnector implements AudioSourceConnector {
     private startAudioFork(uuid: string): void {
         if (!this.eslConn || !this.wssPort) return;
         const forkUrl = `ws://127.0.0.1:${this.wssPort}`;
-        this.eslConn.api(`uuid_audio_fork ${uuid} ${forkUrl} start`);
-        logger.debug('uuid_audio_fork issued', { uuid, forkUrl });
+        this.eslConn.api(`uuid_audio_fork ${uuid} start ${forkUrl} mono 16000`, (result) => {
+            logger.info('uuid_audio_fork start result', { uuid, forkUrl, result: result.getBody().trim() });
+        });
     }
 
     private stopAudioFork(): void {
         if (!this.presenterUuid || !this.eslConn) return;
-        this.eslConn.api(`uuid_audio_fork ${this.presenterUuid} stop`);
-        logger.debug('uuid_audio_fork stopped', { uuid: this.presenterUuid });
+        const uuid = this.presenterUuid;
+        this.eslConn.api(`uuid_audio_fork ${uuid} stop`, (result) => {
+            logger.info('uuid_audio_fork stop result', { uuid, result: result.getBody().trim() });
+        });
         this.presenterUuid = null;
     }
 

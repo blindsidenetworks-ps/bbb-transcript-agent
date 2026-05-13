@@ -6,6 +6,9 @@ export const SessionStartPayloadSchema = z.object({
     meetingId: z.string().min(1),
     presenterIdentity: z.string().min(1),
     audioSource: z.enum(['livekit', 'freeswitch']).default('livekit'),
+    // FreeSWITCH conference name (voice bridge number, e.g. "75832").
+    // Required when audioSource='freeswitch'. If omitted, meetingId is used as fallback.
+    freeswitchConferenceName: z.string().optional(),
     subject: z.string().optional(),
     language: z.string().optional(),
 });
