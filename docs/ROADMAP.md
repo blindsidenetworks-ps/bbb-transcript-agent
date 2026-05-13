@@ -1,8 +1,8 @@
 # bbb-transcript-agent — Roadmap and Implementation Plan
 
 **Version:** 0.1.0
-**Status:** Complete (all 9 steps done)
-**Last updated:** 2026-05-12 (Step 9 added — FreeSWITCH audio source)
+**Status:** In progress (Step 10 added — selective multi-source capture)
+**Last updated:** 2026-05-13 (Step 10 added — presenter + shared-media audio)
 
 ---
 
@@ -18,6 +18,7 @@
 - [x] **Step 7** — bbb-ai-bot: EngagementManager (TranscriptBuffer, TriggerScheduler, engagement skill)
 - [x] **Step 8** — Integration testing + hardening (end-to-end, edge cases, optional UI indicator)
 - [x] **Step 9** — FreeSWITCH audio source (AudioSourceConnector interface, FreeSwitchConnector, dual-backend support)
+- [ ] **Step 10** — Selective multi-source capture (presenter voice + presenter-initiated shared media)
 
 ---
 
@@ -760,8 +761,274 @@ unchanged in behaviour.
 | 7 | bbb-ai-bot | EngagementManager + engagement skill | ✓ Done |
 | 8 | Both | Integration testing + hardening | ✓ Done |
 | 9 | bbb-transcript-agent | FreeSWITCH audio source (ESL + mod\_audio\_fork) | ✓ Done |
+| 10 | bbb-transcript-agent + bbb-ai-bot | Selective multi-source capture (presenter + shared media) | Not started |
 
 Each step builds on the previous. Steps 1–5 can be completed and tested
 independently of any bbb-ai-bot changes. Steps 6–7 can begin once Step 5
 is working. Step 8 requires both sides to be running. Step 9 is independent
-of Steps 6–8 and can be implemented in parallel with or after them.
+of Steps 6–8 and can be implemented in parallel with or after them. Step 10
+adds selective capture of presenter-initiated shared media without changing
+the default single-source behavior.
+
+---
+
+### Step 10 — Selective Multi-Source Audio Capture (Presenter + Shared Media)
+
+**Status:** Not started
+
+**Scope:** Extend FreeSwitchConnector (and LiveKitConnector where applicable)
+to capture audio from two selective sources and merge them into the existing
+transcript pipeline:
+
+1. The designated presenter's voice channel (already captured today)
+2. Shared-media audio channels that the same presenter initiates
+   (e.g. YouTube, Vimeo, or any external video shared via the BBB
+   "Share an external video" feature)
+
+Audio from other participants or media shared by non-presenters is
+explicitly excluded. The transcript remains tied to the presenter's
+content — spoken and played.
+
+**Background — how BBB routes shared-media audio:**
+
+When a presenter shares an external video in BBB, the server-side
+component (`bbb-web` / `akka-apps`) creates a FreeSWITCH channel that
+plays the video's audio into the conference. This channel joins the
+conference as a regular member but can be distinguished by:
+
+- Its `Caller-ID-Name` / `Caller-ID-Number` pattern (typically
+  `"]]]Video+Floor+Mod"` or a recognisable synthetic caller-id set by
+  BBB's FreeSWITCH integration)
+- Its channel variables (e.g. `bbb_media_channel=true` or similar,
+  depending on BBB version)
+- The temporal correlation with a `ShareExternalVideoEvtMsg` event
+  published on BBB's Redis channel
+
+On the LiveKit path, shared-media audio arrives as a separate track
+published by a server-side participant identity (e.g. `bbb-media-*`).
+
+**Design Principles:**
+
+- **Selective by presenter:** Only fork/subscribe to media channels
+  that the current designated presenter has initiated. If multiple
+  moderators are present and a non-presenter moderator shares a video,
+  that audio is ignored.
+- **Additive, not replacing:** The presenter's voice fork continues
+  running alongside the media fork. Both feed the same `AudioBuffer`.
+  Whisper receives a single combined WAV per tick and produces one
+  transcript chunk. No separate "media transcript" stream.
+- **Graceful lifecycle:** When the shared video ends (channel leaves
+  conference or track is unpublished), the media fork stops
+  automatically. The presenter voice fork is unaffected.
+- **Backwards compatible:** If `captureSharedMedia` is `false` or
+  omitted, behaviour is identical to Step 9. No existing tests break.
+
+---
+
+**Deliverables:**
+
+#### 1. Payload and types
+
+- Extend `SessionStartPayloadSchema` in `src/types.ts`:
+  ```typescript
+  captureSharedMedia: z.boolean().default(false),
+  ```
+  When `true`, the connector will also capture audio from media channels
+  initiated by the presenter.
+
+#### 2. FreeSwitchConnector changes (`src/FreeSwitchConnector.ts`)
+
+The connector currently tracks one `presenterUuid` and runs one
+`uuid_audio_fork`. Extend it to track a set of forked channels:
+
+- **New field:** `private forkedUuids: Map<string, 'presenter' | 'media'>`
+  replacing `presenterUuid: string | null`
+- **New field:** `private readonly captureSharedMedia: boolean`
+  (from constructor parameter, sourced from payload)
+
+- **Presenter detection (unchanged):** On `start-talking` or existing
+  member query, fork the presenter channel as today. Store it in
+  `forkedUuids` with type `'presenter'`.
+
+- **Media channel detection (new):**
+  On `add-member` events, check if the new member matches the BBB
+  shared-media channel pattern:
+  ```
+  Caller-ID-Name matches /^Video\+Floor/ or /^\]\]\]Video/
+  OR Member-Type is not 'member' (some BBB versions use 'floor' type)
+  ```
+  If `captureSharedMedia` is `true` and a media channel is detected:
+  1. Verify it was initiated by the presenter by checking temporal
+     correlation: accept only if the presenter is currently the floor
+     holder (the last `floor-change` event pointed at the presenter's
+     UUID). This ensures a non-presenter moderator's shared video is
+     not captured.
+  2. Start a second `uuid_audio_fork` on the media channel UUID,
+     pointing to the same local WebSocket server.
+  3. Store the UUID in `forkedUuids` with type `'media'`.
+
+- **Media channel teardown:**
+  On `del-member` for a UUID in `forkedUuids` with type `'media'`,
+  stop the fork and remove from the map.
+
+- **Presenter change:**
+  If the presenter leaves (`del-member` for the `'presenter'` entry),
+  stop all forks (presenter + any associated media) and reset. When a
+  new presenter is detected, start fresh.
+
+- **Audio merging:**
+  No code change needed. Both forks send PCM to the same WebSocket
+  server, which already calls `onAudioFrame` for every incoming message.
+  The `AudioBuffer` accumulates all frames regardless of origin.
+
+#### 3. LiveKitConnector changes (`src/LiveKitConnector.ts`)
+
+- **New constructor parameter:** `captureSharedMedia: boolean`
+- If `true`, in addition to subscribing to the presenter's audio track,
+  also subscribe to audio tracks published by participants whose identity
+  matches `bbb-media-*` or `screenshare-*` (BBB's server-side media
+  publisher identities).
+- Both tracks feed the same `onAudioFrame` callback, same as FreeSWITCH.
+- On track unpublish for a media identity, stop processing. Presenter
+  subscription is unaffected.
+
+#### 4. TranscriptSession changes (`src/TranscriptSession.ts`)
+
+- Pass `payload.captureSharedMedia` to the connector constructor.
+- No other changes. The interval-based tick, AudioBuffer flush, Whisper
+  call, and TranscriptChunkSender remain identical.
+
+#### 5. bbb-ai-bot: TranscriptForwarder changes
+
+- Forward `captureSharedMedia` from `SessionConfig` to the
+  `/session/start` payload sent to bbb-transcript-agent.
+- Source the value from:
+  - `SessionStartRequest.captureSharedMedia` if present in the
+    upstream webhook from bbb-plugin-server, OR
+  - `BBBAIBOT_TRANSCRIPT_CAPTURE_SHARED_MEDIA` env var (default: `false`)
+- Extend `SessionStartRequest` / `SessionConfig` types accordingly.
+
+#### 6. bbb-plugin-server: optional payload extension
+
+- If shared-media capture should be LMS-controlled per meeting, extend
+  the ai-participant actuator payload contract to accept
+  `captureSharedMedia: boolean`. Otherwise, use the bbb-ai-bot env var
+  default.
+
+#### 7. Tests
+
+- `tests/FreeSwitchConnector.test.ts`:
+  - Test: media channel joins while presenter is active and
+    `captureSharedMedia=true` → second `uuid_audio_fork` issued
+  - Test: media channel joins but `captureSharedMedia=false` → no
+    second fork
+  - Test: media channel joins but presenter is not the floor holder →
+    no second fork (selectivity guard)
+  - Test: media channel leaves → fork stopped, presenter fork continues
+  - Test: presenter leaves → all forks stopped (presenter + media)
+
+- `tests/LiveKitConnector.test.ts`:
+  - Test: media track published by `bbb-media-*` identity and
+    `captureSharedMedia=true` → subscribed
+  - Test: `captureSharedMedia=false` → not subscribed
+
+#### 8. Documentation
+
+- Update `docs/ARCHITECTURE.md` to describe multi-source capture.
+- Update `docs/FREESWITCH_SETUP.md` with notes on shared-media channel
+  identification patterns.
+- Add a note in the master `ARCHITECTURE.md` that transcript capture
+  now includes presenter-initiated shared media.
+
+---
+
+#### Copilot Prompt — Step 10
+
+```
+We are extending bbb-transcript-agent to capture shared-media audio
+(e.g. YouTube videos shared by the presenter) in addition to the
+presenter's voice.
+
+Read packages/bbb-transcript-agent/docs/ARCHITECTURE.md,
+src/FreeSwitchConnector.ts, src/LiveKitConnector.ts, and src/types.ts
+before starting.
+
+Task: Implement selective multi-source audio capture.
+
+The key constraint is SELECTIVITY: only capture audio from:
+  a) the designated presenter's voice channel (already working)
+  b) shared-media channels that the SAME presenter initiated
+
+Do NOT capture audio from other participants or media shared by
+non-presenters.
+
+1. In src/types.ts, add to SessionStartPayloadSchema:
+     captureSharedMedia: z.boolean().default(false)
+
+2. In src/FreeSwitchConnector.ts:
+   - Replace `presenterUuid: string | null` with
+     `forkedUuids: Map<string, 'presenter' | 'media'>`
+   - Add `captureSharedMedia: boolean` to the constructor (3rd param,
+     default false)
+   - Track the current floor holder UUID from `floor-change` events
+   - On `add-member`, if captureSharedMedia is true:
+       Check if the new member's Caller-ID-Name matches
+       /Video\+Floor|^\]\]\]Video/ (BBB media channel pattern)
+       If so, verify the current floor holder is the presenter
+       If both true: issue uuid_audio_fork for this UUID to the same
+       WebSocket server; store in forkedUuids as 'media'
+   - On `del-member` for a media UUID: stop its fork, remove from map
+   - On `del-member` for the presenter UUID: stop ALL forks, clear map
+   - Update startAudioFork / stopAudioFork to work with the map
+   - The WebSocket server already receives all forked PCM — no change
+     needed in onAudioFrame handling
+
+3. In src/LiveKitConnector.ts:
+   - Add `captureSharedMedia: boolean` to the constructor
+   - If true, also subscribe to audio tracks from participants whose
+     identity starts with 'bbb-media-' or 'screenshare-'
+   - Both tracks feed the same onAudioFrame callback
+
+4. In src/TranscriptSession.ts:
+   - Pass payload.captureSharedMedia to the connector constructor
+
+5. All existing tests must continue to pass (captureSharedMedia defaults
+   to false, so existing behaviour is unchanged).
+
+6. Write new tests in tests/FreeSwitchConnector.test.ts:
+   - captureSharedMedia=true + media member joins while presenter holds
+     floor → second uuid_audio_fork issued
+   - captureSharedMedia=false + media member joins → no second fork
+   - captureSharedMedia=true + media member joins but presenter is NOT
+     floor holder → no second fork
+   - media member leaves → only media fork stopped
+   - presenter leaves → all forks stopped
+
+The service must compile with tsc --noEmit with zero errors.
+```
+
+---
+
+#### Investigation Notes — BBB Shared-Media Channel Identification
+
+Before implementing Step 10, verify the exact channel attributes BBB
+sets on shared-media FreeSWITCH channels on the target BBB version.
+Run this while a video is being shared:
+
+```bash
+# List conference members with full detail
+fs_cli -x "conference <voiceBridge> list"
+
+# Inspect the channel variables of the media channel
+fs_cli -x "uuid_dump <media-channel-uuid>"
+```
+
+Look for distinguishing fields:
+- `Caller-ID-Name` / `Caller-ID-Number`
+- `variable_bbb_*` channel variables
+- `Member-Type` in conference events
+- The `Action` value in the `add-member` event for media channels
+
+Document the findings in `docs/FREESWITCH_SETUP.md` before coding the
+detection heuristic. The regex pattern in the Copilot prompt above is a
+starting point based on common BBB configurations but may need adjustment.
