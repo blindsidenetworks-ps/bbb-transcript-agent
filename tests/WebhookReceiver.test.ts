@@ -351,3 +351,71 @@ describe('WebhookReceiver — Bearer token authentication', () => {
         expect(res.status).toBe(401);
     });
 });
+
+describe('WebhookReceiver — media extraction endpoints', () => {
+    let server: Server;
+    let baseUrl: string;
+    const originalSecret = process.env.BBBTRANSCRIPT_WEBHOOK_SECRET;
+
+    beforeEach(async () => {
+        const { app } = buildApp('');
+        ({ server, baseUrl } = await startServer(app));
+    });
+
+    afterEach(async () => {
+        await closeServer(server);
+        process.env.BBBTRANSCRIPT_WEBHOOK_SECRET = originalSecret;
+    });
+
+    it('POST /session/media-start returns 404 when no active session', async () => {
+        const res = await fetch(`${baseUrl}/session/media-start`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+                meetingId: 'nonexistent',
+                url: 'https://example.com/video.mp4',
+                seekSeconds: 0,
+                playbackRate: 1.0,
+            }),
+        });
+        expect(res.status).toBe(404);
+    });
+
+    it('POST /session/media-start with invalid payload returns 422', async () => {
+        const res = await fetch(`${baseUrl}/session/media-start`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ meetingId: 'test', url: '' }),
+        });
+        expect(res.status).toBe(422);
+    });
+
+    it('POST /session/media-start with active session returns 200', async () => {
+        await fetch(`${baseUrl}/session/start`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(VALID_PAYLOAD),
+        });
+
+        const res = await fetch(`${baseUrl}/session/media-start`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+                meetingId: VALID_PAYLOAD.meetingId,
+                url: 'https://example.com/video.mp4',
+                seekSeconds: 10,
+                playbackRate: 1.0,
+            }),
+        });
+        expect(res.status).toBe(200);
+    });
+
+    it('POST /session/media-stop returns 200 even without active session (idempotent)', async () => {
+        const res = await fetch(`${baseUrl}/session/media-stop`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ meetingId: 'nonexistent' }),
+        });
+        expect(res.status).toBe(200);
+    });
+});

@@ -15,18 +15,23 @@ export class TranscriptChunkSender {
         this.aibotSecret = process.env.BBBTRANSCRIPT_AIBOT_SECRET ?? '';
     }
 
-    async send(meetingId: string, text: string, sequenceNumber: number): Promise<void> {
+    async send(meetingId: string, text: string, sequenceNumber: number, source?: 'presenter' | 'media'): Promise<void> {
         if (!this.aibotUrl) {
             logger.warn('BBBTRANSCRIPT_AIBOT_URL not set, skipping chunk send', { meetingId, sequenceNumber });
             return;
         }
 
-        const body = JSON.stringify({
+        const payload: Record<string, unknown> = {
             meetingId,
             text,
             timestamp: new Date().toISOString(),
             sequenceNumber,
-        });
+        };
+        if (source) {
+            payload.source = source;
+        }
+
+        const body = JSON.stringify(payload);
 
         const success = await this.post(body);
         if (success) {

@@ -7,9 +7,13 @@ const logger = new Logger('WhisperClient');
 
 type WhisperProvider = 'openai' | 'local';
 
+// 120 seconds — generous timeout for 30-second audio chunks on CPU
+const WHISPER_REQUEST_TIMEOUT_MS = 120_000;
+
 export class WhisperClient {
     private readonly provider: WhisperProvider;
     private readonly model: string;
+    private readonly language: string;
     private readonly localUrl: string;
     private readonly openaiClient: OpenAI | null;
 
@@ -20,6 +24,7 @@ export class WhisperClient {
         }
         this.provider = raw;
         this.model = process.env.BBBTRANSCRIPT_WHISPER_MODEL ?? 'whisper-1';
+        this.language = process.env.BBBTRANSCRIPT_WHISPER_LANGUAGE ?? 'en';
         this.localUrl = process.env.BBBTRANSCRIPT_WHISPER_LOCAL_URL ?? '';
         this.openaiClient = openaiClient ?? (this.provider === 'openai'
             ? new OpenAI({ apiKey: process.env.BBBTRANSCRIPT_WHISPER_API_KEY })
@@ -47,6 +52,7 @@ export class WhisperClient {
         const result = await this.openaiClient!.audio.transcriptions.create({
             file,
             model: this.model,
+            language: this.language,
         });
         return result.text ?? '';
     }
@@ -58,8 +64,13 @@ export class WhisperClient {
         const formData = new FormData();
         formData.append('file', new Blob([audioBuffer], { type: 'audio/wav' }), 'audio.wav');
         formData.append('model', this.model);
+        formData.append('language', this.language);
 
-        const response = await fetch(this.localUrl, { method: 'POST', body: formData });
+        const response = await fetch(this.localUrl, {
+            method: 'POST',
+            body: formData,
+            signal: AbortSignal.timeout(WHISPER_REQUEST_TIMEOUT_MS),
+        });
         if (!response.ok) {
             throw new Error(`Local Whisper HTTP ${response.status}`);
         }

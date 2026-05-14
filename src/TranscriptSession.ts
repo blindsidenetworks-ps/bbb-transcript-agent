@@ -8,21 +8,30 @@ import { AudioBuffer } from './AudioBuffer.js';
 import { WhisperClient } from './WhisperClient.js';
 import { LiveKitConnector } from './LiveKitConnector.js';
 import { FreeSwitchConnector } from './FreeSwitchConnector.js';
+import { MediaExtractor } from './MediaExtractor.js';
 import { TranscriptChunkSender } from './TranscriptChunkSender.js';
 
 const logger = new Logger('TranscriptSession');
 
 const DEFAULT_CHUNK_INTERVAL_MS = 30_000;
 
+// 30 seconds of 16 kHz, 16-bit mono PCM = 960,000 bytes
+const MAX_WHISPER_PCM_BYTES = 30 * 16_000 * 2;
+
 export class TranscriptSession {
     readonly meetingId: string;
     private readonly payload: SessionStartPayload;
     private readonly audioBuffer = new AudioBuffer();
+    private readonly mediaAudioBuffer = new AudioBuffer();
     private readonly sender = new TranscriptChunkSender();
     private whisperClient: WhisperClient | null = null;
     private connector: AudioSourceConnector | null = null;
+    private mediaExtractor: MediaExtractor | null = null;
     private intervalId: ReturnType<typeof setInterval> | null = null;
     private sequenceNumber = 0;
+    private mediaSequenceNumber = 0;
+    private mediaFlushInProgress = false;
+    private mediaFlushQueue: Promise<void> = Promise.resolve();
 
     constructor(payload: SessionStartPayload) {
         this.meetingId = payload.meetingId;
@@ -95,37 +104,167 @@ export class TranscriptSession {
         this.connector?.disconnect();
         this.connector = null;
 
+        this.stopMediaExtraction();
+
         if (!this.audioBuffer.isEmpty()) {
             this.audioBuffer.flush();
         }
     }
 
-    private async onTick(): Promise<void> {
-        if (this.audioBuffer.isEmpty()) {
-            logger.info('Tick: audio buffer empty, skipping', { meetingId: this.meetingId });
+    startMediaExtraction(url: string, seekSeconds: number, playbackRate: number): void {
+        // Stop any existing extraction first
+        this.stopMediaExtraction();
+
+        const mediaExtractionEnabled = (process.env.BBBTRANSCRIPT_MEDIA_EXTRACTION_ENABLED ?? 'true') === 'true';
+        if (!mediaExtractionEnabled) {
+            logger.info('Media extraction disabled by config, ignoring request', { meetingId: this.meetingId, url });
             return;
         }
 
-        logger.info('Tick: flushing audio to Whisper', { meetingId: this.meetingId });
-        const wav = this.audioBuffer.flush();
-        try {
-            if (!this.whisperClient) {
-                this.whisperClient = new WhisperClient();
-            }
-            const text = await this.whisperClient.transcribe(wav);
-            if (!text) {
-                logger.debug('Tick: audio present but Whisper returned empty text', { meetingId: this.meetingId });
-                return;
-            }
+        logger.info('Starting media extraction', { meetingId: this.meetingId, url, seekSeconds, playbackRate });
 
-            const seqNo = this.sequenceNumber++;
-            logger.info('Transcript chunk ready', { meetingId: this.meetingId, seq: seqNo, chars: text.length, text });
-            await this.sender.send(this.meetingId, text, seqNo);
+        this.mediaExtractor = new MediaExtractor({
+            url,
+            seekSeconds,
+            playbackRate,
+            onAudioFrame: (pcm: Buffer) => {
+                this.mediaAudioBuffer.append(pcm);
+                // Auto-flush when we accumulate 30s of audio
+                if (this.mediaAudioBuffer.byteLength >= MAX_WHISPER_PCM_BYTES) {
+                    this.enqueueMediaFlush('auto-30s');
+                }
+            },
+            onError: (err: Error) => {
+                logger.error('Media extraction error', {
+                    meetingId: this.meetingId,
+                    url,
+                    error: err.message,
+                });
+                this.mediaExtractor = null;
+            },
+            onEnd: () => {
+                logger.info('Media extraction ended naturally', { meetingId: this.meetingId, url });
+                this.mediaExtractor = null;
+                // Flush any remaining partial chunk
+                if (!this.mediaAudioBuffer.isEmpty()) {
+                    this.enqueueMediaFlush('extractor-ended');
+                }
+            },
+        });
+
+        this.mediaExtractor.start();
+    }
+
+    stopMediaExtraction(): void {
+        if (this.mediaExtractor) {
+            logger.info('Stopping media extraction', { meetingId: this.meetingId });
+            this.mediaExtractor.stop();
+            this.mediaExtractor = null;
+        }
+        // Flush any remaining buffered media audio
+        if (!this.mediaAudioBuffer.isEmpty()) {
+            this.enqueueMediaFlush('stop-requested');
+        }
+    }
+
+    private async onTick(): Promise<void> {
+        if (!this.whisperClient) {
+            this.whisperClient = new WhisperClient();
+        }
+
+        // Transcribe presenter audio
+        if (!this.audioBuffer.isEmpty()) {
+            logger.info('Tick: flushing audio to Whisper', { meetingId: this.meetingId });
+            const wav = this.audioBuffer.flush();
+            try {
+                const text = await this.whisperClient.transcribe(wav);
+                if (text) {
+                    const seqNo = this.sequenceNumber++;
+                    logger.info('Transcript chunk ready', { meetingId: this.meetingId, seq: seqNo, chars: text.length, text });
+                    await this.sender.send(this.meetingId, text, seqNo, 'presenter');
+                } else {
+                    logger.debug('Tick: audio present but Whisper returned empty text', { meetingId: this.meetingId });
+                }
+            } catch (err) {
+                logger.error('Transcription tick failed', {
+                    meetingId: this.meetingId,
+                    error: err instanceof Error ? err.message : String(err),
+                });
+            }
+        } else {
+            logger.info('Tick: audio buffer empty, skipping', { meetingId: this.meetingId });
+        }
+
+        // Transcribe media audio (separate buffer) — handled by auto-flush,
+        // but catch anything that accumulated below the threshold
+        if (!this.mediaAudioBuffer.isEmpty()) {
+            this.enqueueMediaFlush('tick');
+        }
+    }
+
+    /**
+     * Enqueue a single 30-second media chunk for transcription.
+     * Calls are serialized via a promise chain so Whisper is never hit concurrently
+     * from the media path.
+     */
+    private enqueueMediaFlush(reason: string): void {
+        this.mediaFlushQueue = this.mediaFlushQueue.then(() => this.processOneMediaChunk(reason));
+    }
+
+    /**
+     * Take up to 30 seconds of audio from the media buffer, transcribe, and send.
+     */
+    private async processOneMediaChunk(reason: string): Promise<void> {
+        if (this.mediaAudioBuffer.isEmpty()) return;
+
+        if (!this.whisperClient) {
+            this.whisperClient = new WhisperClient();
+        }
+
+        const bufferedBytes = this.mediaAudioBuffer.byteLength;
+        const chunkWav = this.mediaAudioBuffer.take(MAX_WHISPER_PCM_BYTES);
+
+        logger.info('Processing media audio chunk', {
+            meetingId: this.meetingId,
+            reason,
+            chunkBytes: chunkWav.length - 44,
+            remainingBytes: this.mediaAudioBuffer.byteLength,
+        });
+
+        const startedAt = Date.now();
+        try {
+            const mediaText = await this.whisperClient.transcribe(chunkWav);
+            const elapsedMs = Date.now() - startedAt;
+
+            if (mediaText) {
+                const mediaSeqNo = this.mediaSequenceNumber++;
+                logger.info('Media transcript chunk ready', {
+                    meetingId: this.meetingId,
+                    seq: mediaSeqNo,
+                    chars: mediaText.length,
+                    elapsedMs,
+                    reason,
+                    text: mediaText,
+                });
+                await this.sender.send(this.meetingId, mediaText, mediaSeqNo, 'media');
+            } else {
+                logger.debug('Media audio present but Whisper returned empty text', {
+                    meetingId: this.meetingId,
+                    elapsedMs,
+                    reason,
+                });
+            }
         } catch (err) {
-            logger.error('Transcription tick failed', {
+            logger.error('Media chunk transcription failed', {
                 meetingId: this.meetingId,
+                reason,
                 error: err instanceof Error ? err.message : String(err),
             });
+        }
+
+        // If there's still more buffered audio, keep draining
+        if (this.mediaAudioBuffer.byteLength >= MAX_WHISPER_PCM_BYTES) {
+            this.enqueueMediaFlush('drain');
         }
     }
 }

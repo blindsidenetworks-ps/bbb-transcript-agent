@@ -17,13 +17,27 @@ export const SessionEndPayloadSchema = z.object({
     meetingId: z.string().min(1),
 });
 
+export const MediaStartPayloadSchema = z.object({
+    meetingId: z.string().min(1),
+    url: z.string().url(),
+    seekSeconds: z.number().nonnegative().default(0),
+    playbackRate: z.number().positive().default(1.0),
+});
+
+export const MediaStopPayloadSchema = z.object({
+    meetingId: z.string().min(1),
+});
+
 export const TranscriptChunkSchema = z.object({
     meetingId: z.string().min(1),
     text: z.string(),
     timestamp: z.string(),
     sequenceNumber: z.number().int().nonnegative(),
+    source: z.enum(['presenter', 'media']).optional(),
 });
 
 export type SessionStartPayload = z.infer<typeof SessionStartPayloadSchema>;
 export type SessionEndPayload = z.infer<typeof SessionEndPayloadSchema>;
+export type MediaStartPayload = z.infer<typeof MediaStartPayloadSchema>;
+export type MediaStopPayload = z.infer<typeof MediaStopPayloadSchema>;
 export type TranscriptChunk = z.infer<typeof TranscriptChunkSchema>;

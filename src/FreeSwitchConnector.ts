@@ -51,7 +51,7 @@ export class FreeSwitchConnector implements AudioSourceConnector {
         this.stopAudioFork();
         this.wss?.close();
         this.wss = null;
-        this.eslConn?.end();
+        (this.eslConn as any)?.disconnect?.();
         this.eslConn = null;
     }
 

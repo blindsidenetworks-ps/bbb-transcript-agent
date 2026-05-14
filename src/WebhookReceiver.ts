@@ -3,7 +3,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { Logger } from './logger.js';
 import { SessionRegistry, ConflictError } from './SessionRegistry.js';
-import { SessionStartPayloadSchema, SessionEndPayloadSchema } from './types.js';
+import { SessionStartPayloadSchema, SessionEndPayloadSchema, MediaStartPayloadSchema, MediaStopPayloadSchema } from './types.js';
 
 const logger = new Logger('WebhookReceiver');
 
@@ -105,6 +105,47 @@ export class WebhookReceiver {
         this.router.get('/sessions/active', this.authenticate.bind(this), (_req: Request, res: Response) => {
             const meetingIds = this.registry.list();
             res.status(200).json({ count: meetingIds.length, meetingIds });
+        });
+
+        this.router.post('/session/media-start', this.authenticate.bind(this), (req: Request, res: Response) => {
+            const parsed = MediaStartPayloadSchema.safeParse(req.body);
+            if (!parsed.success) {
+                logger.warn('/session/media-start validation failed', { issues: parsed.error.issues.map((i) => i.message) });
+                res.status(422).json({ error: 'Invalid request payload', code: 'INVALID_REQUEST_PAYLOAD' });
+                return;
+            }
+
+            const session = this.registry.get(parsed.data.meetingId);
+            if (!session) {
+                logger.warn('/session/media-start: no active session', { meetingId: parsed.data.meetingId });
+                res.status(404).json({ error: 'No active session for this meetingId', code: 'SESSION_NOT_FOUND' });
+                return;
+            }
+
+            session.startMediaExtraction(parsed.data.url, parsed.data.seekSeconds, parsed.data.playbackRate);
+            logger.info('/session/media-start accepted', {
+                meetingId: parsed.data.meetingId,
+                url: parsed.data.url,
+                seekSeconds: parsed.data.seekSeconds,
+                playbackRate: parsed.data.playbackRate,
+            });
+            res.status(200).json({ status: 'media-started', meetingId: parsed.data.meetingId });
+        });
+
+        this.router.post('/session/media-stop', this.authenticate.bind(this), (req: Request, res: Response) => {
+            const parsed = MediaStopPayloadSchema.safeParse(req.body);
+            if (!parsed.success) {
+                logger.warn('/session/media-stop validation failed', { issues: parsed.error.issues.map((i) => i.message) });
+                res.status(422).json({ error: 'Invalid request payload', code: 'INVALID_REQUEST_PAYLOAD' });
+                return;
+            }
+
+            const session = this.registry.get(parsed.data.meetingId);
+            if (session) {
+                session.stopMediaExtraction();
+            }
+            logger.info('/session/media-stop accepted', { meetingId: parsed.data.meetingId });
+            res.status(200).json({ status: 'media-stopped', meetingId: parsed.data.meetingId });
         });
     }
 

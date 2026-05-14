@@ -28,6 +28,10 @@ export class AudioBuffer {
     private chunks: Buffer[] = [];
     private totalBytes = 0;
 
+    get byteLength(): number {
+        return this.totalBytes;
+    }
+
     append(pcmChunk: Buffer): void {
         this.chunks.push(pcmChunk);
         this.totalBytes += pcmChunk.byteLength;
@@ -38,6 +42,20 @@ export class AudioBuffer {
         this.chunks = [];
         this.totalBytes = 0;
         return Buffer.concat([buildWavHeader(pcm.byteLength), pcm]);
+    }
+
+    /**
+     * Take up to maxPcmBytes of PCM from the front of the buffer, return as WAV.
+     * The remainder stays in the buffer for the next take/flush.
+     */
+    take(maxPcmBytes: number): Buffer {
+        const pcm = Buffer.concat(this.chunks, this.totalBytes);
+        const takeBytes = Math.min(maxPcmBytes, pcm.length);
+        const taken = pcm.subarray(0, takeBytes);
+        const remaining = pcm.subarray(takeBytes);
+        this.chunks = remaining.length > 0 ? [Buffer.from(remaining)] : [];
+        this.totalBytes = remaining.length;
+        return Buffer.concat([buildWavHeader(taken.length), taken]);
     }
 
     isEmpty(): boolean {

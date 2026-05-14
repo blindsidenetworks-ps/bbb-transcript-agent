@@ -30,6 +30,7 @@ log = logging.getLogger('whisper-server')
 PORT       = int(os.environ.get('WHISPER_SERVER_PORT', 9000))
 MODEL_NAME = os.environ.get('WHISPER_MODEL', 'base')
 MODEL_DIR  = os.environ.get('WHISPER_MODEL_DIR', '/var/bigbluebutton/whisper-models')
+DEFAULT_LANG = os.environ.get('WHISPER_LANGUAGE', 'en')
 
 log.info('Loading Whisper model "%s" from %s ...', MODEL_NAME, MODEL_DIR)
 import whisper  # noqa: E402  (import after logging setup)
@@ -75,15 +76,24 @@ class Handler(BaseHTTPRequestHandler):
                 tmp.write(audio_bytes)
                 tmp_path = tmp.name
 
+            lang = DEFAULT_LANG
+            if 'language' in fs and fs['language'].value:
+                lang = fs['language'].value
+
             with _lock:
-                result = _model.transcribe(tmp_path, fp16=False)
+                result = _model.transcribe(tmp_path, fp16=False, language=lang)
 
             text = result.get('text', '').strip()
             log.info('Transcribed %d bytes → %d chars', len(audio_bytes), len(text))
             self._json(200, {'text': text})
+        except BrokenPipeError:
+            log.warning('Client disconnected before response was sent (%d bytes input)', len(audio_bytes))
         except Exception as exc:
             log.exception('Transcription failed')
-            self._json(500, {'error': str(exc)})
+            try:
+                self._json(500, {'error': str(exc)})
+            except BrokenPipeError:
+                log.warning('Client disconnected during error response')
         finally:
             try:
                 os.unlink(tmp_path)
