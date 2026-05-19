@@ -68,6 +68,19 @@ sudo env \
   npm_config_update_notifier=false \
   npm install --no-progress --omit=dev
 
+# Ensure venv support exists (common missing package on fresh Debian/Ubuntu hosts).
+if ! python3 -m ensurepip --version >/dev/null 2>&1 ; then
+  if command -v apt-get >/dev/null 2>&1 ; then
+    echo "python3 ensurepip is unavailable; installing python3-venv..."
+    sudo apt-get update -y
+    sudo apt-get install -y python3-venv
+  else
+    echo "python3-venv is required to create $WHISPER_VENV_DIR" >&2
+    echo "Install it manually and rerun deploy." >&2
+    exit 1
+  fi
+fi
+
 sudo python3 -m venv "$WHISPER_VENV_DIR"
 sudo "$WHISPER_VENV_DIR/bin/pip" install --no-progress --upgrade pip
 sudo "$WHISPER_VENV_DIR/bin/pip" install --no-progress -r "$WHISPER_TARGET_DIR/requirements-whisper.txt"
