@@ -39,12 +39,12 @@ fi
 npm run build
 
 sudo mkdir -p "$TARGET_DIR"
-sudo mkdir -p "$WHISPER_TARGET_DIR"
 sudo mkdir -p "$NPM_HOME_DIR"
 sudo mkdir -p "$NPM_CACHE_DIR"
 sudo chown -R bigbluebutton:bigbluebutton "$TARGET_ROOT"
 
 sudo rm -rf "$TARGET_DIR"/*
+sudo mkdir -p "$WHISPER_TARGET_DIR"
 sudo cp -rf dist "$TARGET_DIR"/
 sudo cp -f whisper_server.py "$WHISPER_TARGET_DIR"/
 sudo cp -f requirements-whisper.txt "$WHISPER_TARGET_DIR"/
