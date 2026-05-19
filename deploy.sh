@@ -82,8 +82,8 @@ if ! python3 -m ensurepip --version >/dev/null 2>&1 ; then
 fi
 
 sudo python3 -m venv "$WHISPER_VENV_DIR"
-sudo "$WHISPER_VENV_DIR/bin/pip" install --no-progress --upgrade pip
-sudo "$WHISPER_VENV_DIR/bin/pip" install --no-progress -r "$WHISPER_TARGET_DIR/requirements-whisper.txt"
+sudo "$WHISPER_VENV_DIR/bin/pip" install --upgrade pip
+sudo "$WHISPER_VENV_DIR/bin/pip" install -r "$WHISPER_TARGET_DIR/requirements-whisper.txt"
 
 sudo chown -R bigbluebutton:bigbluebutton "$TARGET_ROOT"
 
