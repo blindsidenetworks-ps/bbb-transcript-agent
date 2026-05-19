@@ -1,6 +1,6 @@
 {
     "name": "bbb-transcript-agent",
-    "version": "0.1.0-5",
+    "version": "0.1.0-6",
     "description": "Live audio transcription sidecar for bbb-ai-bot",
     "main": "dist/index.js",
     "scripts": {
