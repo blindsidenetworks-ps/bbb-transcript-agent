@@ -1,0 +1,17 @@
+[Unit]
+Description=BBB Transcript Agent Service
+After=network.target
+
+[Service]
+Type=simple
+User=bigbluebutton
+Group=bigbluebutton
+WorkingDirectory=/usr/local/bbb-ai-participant/bbb-transcript-agent
+Environment=NODE_ENV=production
+EnvironmentFile=-/etc/default/bbb-transcript-agent
+ExecStart=/usr/bin/node dist/index.js
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,17 @@
+[Unit]
+Description=BBB Transcript Agent Whisper Backend
+After=network.target
+
+[Service]
+Type=simple
+User=bigbluebutton
+Group=bigbluebutton
+WorkingDirectory=/usr/local/bbb-ai-participant/bbb-transcript-agent/whisper
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-/etc/default/bbb-transcript-agent
+ExecStart=/usr/local/bbb-ai-participant/bbb-transcript-agent/whisper/whisper_start.sh
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
