@@ -10,6 +10,7 @@ WHISPER_TARGET_DIR="$TARGET_DIR/whisper"
 WHISPER_VENV_DIR="$WHISPER_TARGET_DIR/.venv"
 NPM_HOME_DIR="$TARGET_ROOT/.npm-home"
 NPM_CACHE_DIR="$TARGET_ROOT/.npm-cache"
+SHARED_SECRET_FILE="$TARGET_ROOT/.shared-secret"
 
 RESET_INSTALL=false
 
@@ -61,6 +62,60 @@ if [ ! -f /etc/default/bbb-transcript-agent ] ; then
   sudo cp .env.example /etc/default/bbb-transcript-agent
 fi
 
+SHARED_SECRET=''
+if [ -f "$SHARED_SECRET_FILE" ] ; then
+  SHARED_SECRET=$(tr -d '[:space:]' < "$SHARED_SECRET_FILE")
+fi
+
+if [ -z "$SHARED_SECRET" ] ; then
+  SHARED_SECRET=$(openssl rand -hex 32)
+  printf '%s\n' "$SHARED_SECRET" | sudo tee "$SHARED_SECRET_FILE" >/dev/null
+  sudo chown bigbluebutton:bigbluebutton "$SHARED_SECRET_FILE"
+  sudo chmod 600 "$SHARED_SECRET_FILE"
+fi
+
+if grep -q '^BBBTRANSCRIPT_WEBHOOK_SECRET=change-me$' /etc/default/bbb-transcript-agent ; then
+  sudo sed -i "s|^BBBTRANSCRIPT_WEBHOOK_SECRET=.*|BBBTRANSCRIPT_WEBHOOK_SECRET=$SHARED_SECRET|" /etc/default/bbb-transcript-agent
+fi
+
+if grep -q '^BBBTRANSCRIPT_AIBOT_SECRET=change-me$' /etc/default/bbb-transcript-agent ; then
+  sudo sed -i "s|^BBBTRANSCRIPT_AIBOT_SECRET=.*|BBBTRANSCRIPT_AIBOT_SECRET=$SHARED_SECRET|" /etc/default/bbb-transcript-agent
+fi
+
+if grep -q '^BBBTRANSCRIPT_WHISPER_PROVIDER=openai$' /etc/default/bbb-transcript-agent ; then
+  sudo sed -i 's|^BBBTRANSCRIPT_WHISPER_PROVIDER=.*|BBBTRANSCRIPT_WHISPER_PROVIDER=local|' /etc/default/bbb-transcript-agent
+fi
+
+if grep -q '^BBBTRANSCRIPT_WHISPER_MODEL=whisper-1$' /etc/default/bbb-transcript-agent ; then
+  sudo sed -i 's|^BBBTRANSCRIPT_WHISPER_MODEL=.*|BBBTRANSCRIPT_WHISPER_MODEL=base|' /etc/default/bbb-transcript-agent
+fi
+
+if grep -q '^BBBTRANSCRIPT_FREESWITCH_ESL_PASSWORD=$' /etc/default/bbb-transcript-agent ; then
+  ESL_PASSWORD=''
+  for esl_file in \
+    /opt/freeswitch/etc/freeswitch/autoload_configs/event_socket.conf.xml \
+    /etc/freeswitch/autoload_configs/event_socket.conf.xml \
+    /etc/bigbluebutton/freeswitch/conf/autoload_configs/event_socket.conf.xml
+  do
+    if [ -f "$esl_file" ] ; then
+      ESL_PASSWORD=$(sed -n 's/.*<param[[:space:]]\+name="password"[[:space:]]\+value="\([^"]*\)".*/\1/p' "$esl_file" | head -n 1)
+      if [ -n "$ESL_PASSWORD" ] ; then
+        break
+      fi
+    fi
+  done
+
+  if [ -n "$ESL_PASSWORD" ] ; then
+    sudo sed -i "s|^BBBTRANSCRIPT_FREESWITCH_ESL_PASSWORD=.*|BBBTRANSCRIPT_FREESWITCH_ESL_PASSWORD=$ESL_PASSWORD|" /etc/default/bbb-transcript-agent
+  fi
+fi
+
+if ! command -v yt-dlp >/dev/null 2>&1 ; then
+  echo 'yt-dlp not found; installing /usr/local/bin/yt-dlp...'
+  sudo curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp
+  sudo chmod +x /usr/local/bin/yt-dlp
+fi
+
 cd "$TARGET_DIR"
 sudo env \
   HOME="$NPM_HOME_DIR" \
@@ -105,10 +160,16 @@ echo 'bbb-transcript-agent updated'
 echo ''
 echo '   Review /etc/default/bbb-transcript-agent before first production run.'
 echo '   Minimal manual settings to change:'
-echo '     - BBBTRANSCRIPT_WEBHOOK_SECRET'
 echo '     - BBBTRANSCRIPT_AIBOT_URL'
-echo '     - BBBTRANSCRIPT_AIBOT_SECRET'
-echo '     - BBBTRANSCRIPT_WHISPER_PROVIDER / BBBTRANSCRIPT_WHISPER_API_KEY (or BBBTRANSCRIPT_WHISPER_LOCAL_URL)'
+echo '     - BBBTRANSCRIPT_WHISPER_LOCAL_URL (or BBBTRANSCRIPT_WHISPER_API_KEY for non-local setups)'
+echo ''
+echo '   This script auto-populates when placeholders are unchanged:'
+echo '     - BBBTRANSCRIPT_WEBHOOK_SECRET (from /usr/local/bbb-ai-participant/.shared-secret)'
+echo '     - BBBTRANSCRIPT_AIBOT_SECRET (from /usr/local/bbb-ai-participant/.shared-secret)'
+echo '     - BBBTRANSCRIPT_WHISPER_PROVIDER=local (if placeholder openai)'
+echo '     - BBBTRANSCRIPT_WHISPER_MODEL=base (if placeholder whisper-1)'
+echo '     - BBBTRANSCRIPT_FREESWITCH_ESL_PASSWORD (auto-detected when blank)'
+echo '     - yt-dlp in /usr/local/bin/yt-dlp (if missing)'
 echo '   The Whisper backend is also installed as a service:'
 echo '     - bbb-transcript-agent-whisper'
 echo ''
