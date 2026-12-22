@@ -64,7 +64,7 @@ fi
 
 SHARED_SECRET=''
 if [ -f "$SHARED_SECRET_FILE" ] ; then
-  SHARED_SECRET=$(tr -d '[:space:]' < "$SHARED_SECRET_FILE")
+  SHARED_SECRET=$(sudo cat "$SHARED_SECRET_FILE" | tr -d '[:space:]')
 fi
 
 if [ -z "$SHARED_SECRET" ] ; then
