@@ -158,7 +158,7 @@ describe('FreeSwitchConnector', () => {
 
         expect(state.mockConn.apiCalls.length).toBe(1);
         expect(state.mockConn.apiCalls[0]).toMatch(
-            /^uuid_audio_fork uuid-abc ws:\/\/127\.0\.0\.1:\d+ start$/,
+            /^uuid_audio_fork uuid-abc start ws:\/\/127\.0\.0\.1:\d+ mono 16000$/,
         );
 
         connector.disconnect();

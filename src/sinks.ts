@@ -1,0 +1,78 @@
+// sinks.ts — where transcript chunks are delivered.
+//
+// A sink is a full URL that receives each chunk as an HTTP POST (see docs/CONTRACT.md),
+// optionally with a Bearer secret. Sinks come from the environment (defaults for every
+// session) or from the `sink` field of POST /session/start (that session only).
+
+import { z } from 'zod';
+
+export const SinkSchema = z.object({
+    url: z.string().url().refine((u) => /^https?:\/\//i.test(u), 'sink url must be http(s)'),
+    secret: z.string().optional(),
+});
+
+export type Sink = z.infer<typeof SinkSchema>;
+
+export interface ResolvedSinks {
+    sinks: Sink[];
+    /** Set when the deprecated BBBTRANSCRIPT_AIBOT_* variables contributed a sink. */
+    deprecation?: string;
+}
+
+function trimmed(v: string | undefined): string {
+    return v?.trim() ?? '';
+}
+
+/**
+ * Default sinks from the environment:
+ *  - BBBTRANSCRIPT_SINK_URL / BBBTRANSCRIPT_SINK_SECRET: one sink
+ *  - BBBTRANSCRIPT_SINKS: JSON array of {url, secret?}, for several sinks
+ *  - BBBTRANSCRIPT_AIBOT_URL / _SECRET (deprecated): sink at <url>/transcript/chunk
+ * Invalid entries throw, so a bad configuration fails at startup rather than silently dropping text.
+ */
+export function resolveDefaultSinks(env: NodeJS.ProcessEnv = process.env): ResolvedSinks {
+    const sinks: Sink[] = [];
+
+    const url = trimmed(env.BBBTRANSCRIPT_SINK_URL);
+    if (url) {
+        sinks.push(SinkSchema.parse({ url, secret: trimmed(env.BBBTRANSCRIPT_SINK_SECRET) || undefined }));
+    }
+
+    const list = trimmed(env.BBBTRANSCRIPT_SINKS);
+    if (list) {
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(list);
+        } catch {
+            throw new Error('BBBTRANSCRIPT_SINKS is not valid JSON');
+        }
+        sinks.push(...z.array(SinkSchema).parse(parsed));
+    }
+
+    let deprecation: string | undefined;
+    const aibotUrl = trimmed(env.BBBTRANSCRIPT_AIBOT_URL);
+    if (aibotUrl) {
+        sinks.push(SinkSchema.parse({
+            url: `${aibotUrl.replace(/\/+$/, '')}/transcript/chunk`,
+            secret: trimmed(env.BBBTRANSCRIPT_AIBOT_SECRET) || undefined,
+        }));
+        deprecation =
+            'BBBTRANSCRIPT_AIBOT_URL/BBBTRANSCRIPT_AIBOT_SECRET are deprecated: ' +
+            'use BBBTRANSCRIPT_SINK_URL (full URL, e.g. <url>/transcript/chunk) and BBBTRANSCRIPT_SINK_SECRET';
+    }
+
+    // Drop duplicate URLs (e.g. old and new variables both set).
+    const seen = new Set<string>();
+    const unique = sinks.filter((s) => (seen.has(s.url) ? false : (seen.add(s.url), true)));
+    return { sinks: unique, deprecation };
+}
+
+/** Host and path only, so logs never carry query strings or credentials. */
+export function describeSink(sink: Sink): string {
+    try {
+        const u = new URL(sink.url);
+        return `${u.origin}${u.pathname}`;
+    } catch {
+        return '(invalid url)';
+    }
+}

@@ -6,6 +6,7 @@ import express from 'express';
 import { Logger } from './logger.js';
 import { SessionRegistry } from './SessionRegistry.js';
 import { WebhookReceiver } from './WebhookReceiver.js';
+import { describeSink, resolveDefaultSinks } from './sinks.js';
 
 const DEFAULT_PORT = 4000;
 const logger = new Logger('bbb-transcript-agent');
@@ -14,8 +15,6 @@ const logger = new Logger('bbb-transcript-agent');
 const REQUIRED_ENV_VARS = [
     'BBBTRANSCRIPT_WEBHOOK_SECRET',
     'BBBTRANSCRIPT_WHISPER_PROVIDER',
-    'BBBTRANSCRIPT_AIBOT_URL',
-    'BBBTRANSCRIPT_AIBOT_SECRET',
 ];
 
 async function main(): Promise<void> {
@@ -27,6 +26,15 @@ async function main(): Promise<void> {
             `Missing required environment variables:\n${missing.map((v) => `  - ${v}`).join('\n')}\n` +
             `Set these in your .env file or environment before starting.`,
         );
+    }
+
+    // Sinks are optional: a session may carry its own `sink`. Invalid configuration fails here.
+    const { sinks, deprecation } = resolveDefaultSinks();
+    if (deprecation) logger.warn(deprecation);
+    if (sinks.length === 0) {
+        logger.info('No default sink configured; each session must pass a "sink" or chunks are not delivered');
+    } else {
+        logger.info('Default sinks', { sinks: sinks.map(describeSink) });
     }
 
     const startedAt = Date.now();
@@ -108,9 +116,6 @@ main().catch((error) => {
  *      http://localhost:4000/sessions/active
  *    → { "count": 0, "meetingIds": [] }
  *
- * 6. End-to-end (requires Step 6 bbb-ai-bot changes):
- *    - Start a BBB meeting with an AI participant
- *    - Start a session via bbb-ai-bot's TranscriptForwarder
- *    - Speak into the presenter mic for > 30 s
- *    - Check bbb-ai-bot logs for incoming /transcript/chunk requests
+ * 6. End-to-end: start a session (optionally with "sink": {"url": ..., "secret": ...}),
+ *    speak into the presenter mic for > 30 s, and check the sink receives the chunk (docs/CONTRACT.md)
  */

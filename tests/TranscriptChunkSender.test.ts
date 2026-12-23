@@ -12,6 +12,9 @@ function makeFetchMock(ok: boolean, status = 200): ReturnType<typeof vi.fn> {
 
 describe('TranscriptChunkSender', () => {
     beforeEach(() => {
+        delete process.env.BBBTRANSCRIPT_SINK_URL;
+        delete process.env.BBBTRANSCRIPT_SINK_SECRET;
+        delete process.env.BBBTRANSCRIPT_SINKS;
         process.env.BBBTRANSCRIPT_AIBOT_URL = 'http://127.0.0.1:3200';
         process.env.BBBTRANSCRIPT_AIBOT_SECRET = 'test-secret';
         vi.useFakeTimers();
@@ -23,7 +26,7 @@ describe('TranscriptChunkSender', () => {
         vi.useRealTimers();
     });
 
-    it('POSTs to /transcript/chunk with correct headers and body', async () => {
+    it('legacy AIBOT variables: POSTs to /transcript/chunk with correct headers and body', async () => {
         const fetchMock = makeFetchMock(true);
         const sender = new TranscriptChunkSender();
 
@@ -40,6 +43,51 @@ describe('TranscriptChunkSender', () => {
         expect(body.text).toBe('hello world');
         expect(body.sequenceNumber).toBe(0);
         expect(typeof body.timestamp).toBe('string');
+        expect(body.version).toBe(1);
+    });
+
+    it('posts to a generic sink URL as given, with its secret', async () => {
+        delete process.env.BBBTRANSCRIPT_AIBOT_URL;
+        process.env.BBBTRANSCRIPT_SINK_URL = 'http://127.0.0.1:9999/ingest?x=1';
+        process.env.BBBTRANSCRIPT_SINK_SECRET = 'sink-secret';
+        const fetchMock = makeFetchMock(true);
+
+        await new TranscriptChunkSender().send('m', 'hi', 0, 'presenter', { userId: 'alice', language: 'en' });
+
+        const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+        expect(url).toBe('http://127.0.0.1:9999/ingest?x=1');
+        expect((init.headers as Record<string, string>)['authorization']).toBe('Bearer sink-secret');
+        const body = JSON.parse(init.body as string) as Record<string, unknown>;
+        expect(body).toMatchObject({ version: 1, meetingId: 'm', userId: 'alice', language: 'en', source: 'presenter' });
+    });
+
+    it('omits the authorization header when the sink has no secret', async () => {
+        delete process.env.BBBTRANSCRIPT_AIBOT_URL;
+        const fetchMock = makeFetchMock(true);
+
+        await new TranscriptChunkSender({ url: 'http://127.0.0.1:9999/in' }).send('m', 'hi', 0);
+
+        const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+        expect((init.headers as Record<string, string>)['authorization']).toBeUndefined();
+    });
+
+    it('a per-session sink replaces the configured defaults', async () => {
+        const fetchMock = makeFetchMock(true);
+
+        await new TranscriptChunkSender({ url: 'http://example.test/x', secret: 's' }).send('m', 'hi', 0);
+
+        expect(fetchMock).toHaveBeenCalledOnce();
+        expect((fetchMock.mock.calls[0] as [string])[0]).toBe('http://example.test/x');
+    });
+
+    it('delivers to several sinks independently', async () => {
+        process.env.BBBTRANSCRIPT_SINKS = JSON.stringify([{ url: 'http://a.test/in' }, { url: 'http://b.test/in', secret: 'b' }]);
+        delete process.env.BBBTRANSCRIPT_AIBOT_URL;
+        const fetchMock = makeFetchMock(true);
+
+        await new TranscriptChunkSender().send('m', 'hi', 0);
+
+        expect(fetchMock.mock.calls.map((c) => (c as [string])[0]).sort()).toEqual(['http://a.test/in', 'http://b.test/in']);
     });
 
     it('succeeds on 2xx and does not retry', async () => {
@@ -85,7 +133,7 @@ describe('TranscriptChunkSender', () => {
         await expect(sendPromise).resolves.toBeUndefined();
     });
 
-    it('skips send when BBBTRANSCRIPT_AIBOT_URL is not set', async () => {
+    it('skips send when no sink is configured', async () => {
         delete process.env.BBBTRANSCRIPT_AIBOT_URL;
         const fetchMock = makeFetchMock(true);
         const sender = new TranscriptChunkSender();

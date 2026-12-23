@@ -9,7 +9,7 @@ import { WhisperClient } from './WhisperClient.js';
 import { LiveKitConnector } from './LiveKitConnector.js';
 import { FreeSwitchConnector } from './FreeSwitchConnector.js';
 import { MediaExtractor } from './MediaExtractor.js';
-import { TranscriptChunkSender } from './TranscriptChunkSender.js';
+import { TranscriptChunkSender, type ChunkContext } from './TranscriptChunkSender.js';
 
 const logger = new Logger('TranscriptSession');
 
@@ -23,7 +23,7 @@ export class TranscriptSession {
     private readonly payload: SessionStartPayload;
     private readonly audioBuffer = new AudioBuffer();
     private readonly mediaAudioBuffer = new AudioBuffer();
-    private readonly sender = new TranscriptChunkSender();
+    private readonly sender: TranscriptChunkSender;
     private whisperClient: WhisperClient | null = null;
     private connector: AudioSourceConnector | null = null;
     private mediaExtractor: MediaExtractor | null = null;
@@ -36,6 +36,7 @@ export class TranscriptSession {
     constructor(payload: SessionStartPayload) {
         this.meetingId = payload.meetingId;
         this.payload = payload;
+        this.sender = new TranscriptChunkSender(payload.sink);
     }
 
     async start(): Promise<void> {
@@ -169,6 +170,14 @@ export class TranscriptSession {
         }
     }
 
+    private chunkContext(presenter: boolean): ChunkContext {
+        return {
+            userId: presenter ? this.payload.presenterIdentity : undefined,
+            language: this.payload.language,
+            subject: this.payload.subject,
+        };
+    }
+
     private async onTick(): Promise<void> {
         if (!this.whisperClient) {
             this.whisperClient = new WhisperClient();
@@ -182,8 +191,9 @@ export class TranscriptSession {
                 const text = await this.whisperClient.transcribe(wav);
                 if (text) {
                     const seqNo = this.sequenceNumber++;
-                    logger.info('Transcript chunk ready', { meetingId: this.meetingId, seq: seqNo, chars: text.length, text });
-                    await this.sender.send(this.meetingId, text, seqNo, 'presenter');
+                    logger.info('Transcript chunk ready', { meetingId: this.meetingId, seq: seqNo, chars: text.length });
+                    logger.debug('Transcript chunk text', { meetingId: this.meetingId, seq: seqNo, text });
+                    await this.sender.send(this.meetingId, text, seqNo, 'presenter', this.chunkContext(true));
                 } else {
                     logger.debug('Tick: audio present but Whisper returned empty text', { meetingId: this.meetingId });
                 }
@@ -246,9 +256,9 @@ export class TranscriptSession {
                     chars: mediaText.length,
                     elapsedMs,
                     reason,
-                    text: mediaText,
                 });
-                await this.sender.send(this.meetingId, mediaText, mediaSeqNo, 'media');
+                logger.debug('Media transcript chunk text', { meetingId: this.meetingId, seq: mediaSeqNo, text: mediaText });
+                await this.sender.send(this.meetingId, mediaText, mediaSeqNo, 'media', this.chunkContext(false));
             } else {
                 logger.debug('Media audio present but Whisper returned empty text', {
                     meetingId: this.meetingId,

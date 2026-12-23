@@ -230,7 +230,9 @@ Authorization: `Bearer {BBBTRANSCRIPT_WEBHOOK_SECRET}`
 
 ---
 
-### Outbound: Transcript Chunk (to bbb-ai-bot)
+### Outbound: Transcript Chunk (to a sink)
+
+> Superseded by [CONTRACT.md](CONTRACT.md): sinks are generic (`BBBTRANSCRIPT_SINK_*`); `BBBTRANSCRIPT_AIBOT_*` is deprecated but still maps to a sink at `<url>/transcript/chunk`. The example below is the original format (fields `version`, `userId`, `source`, `language`, `subject` were added).
 
 **POST {BBBTRANSCRIPT_AIBOT_URL}/transcript/chunk**
 ```json

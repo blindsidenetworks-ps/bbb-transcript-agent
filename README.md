@@ -71,10 +71,19 @@ All configuration is via environment variables. In production, values live in `/
 
 | Variable | Description |
 |---|---|
-| `BBBTRANSCRIPT_WEBHOOK_SECRET` | Bearer token — validates inbound requests from bbb-ai-bot |
+| `BBBTRANSCRIPT_WEBHOOK_SECRET` | Bearer token — validates inbound requests from the caller that starts sessions |
 | `BBBTRANSCRIPT_WHISPER_PROVIDER` | `openai` or `local` |
-| `BBBTRANSCRIPT_AIBOT_URL` | Base URL of bbb-ai-bot (e.g. `http://localhost:3200`) |
-| `BBBTRANSCRIPT_AIBOT_SECRET` | Bearer token — authenticates outbound chunk POSTs to bbb-ai-bot |
+
+### Where transcripts go (all optional)
+
+| Variable | Description |
+|---|---|
+| `BBBTRANSCRIPT_SINK_URL` / `BBBTRANSCRIPT_SINK_SECRET` | Full URL that receives each chunk (POST) and its Bearer secret |
+| `BBBTRANSCRIPT_SINKS` | JSON array of `{url, secret?}` for several sinks |
+| `BBBTRANSCRIPT_AIBOT_URL` / `_SECRET` | **Deprecated**: same as a sink at `<url>/transcript/chunk` (keeps bbb-ai-bot working) |
+
+A session can also pass `sink` in `/session/start`. The session API and chunk format are
+documented in [docs/CONTRACT.md](docs/CONTRACT.md).
 
 ### Server
 
@@ -242,7 +251,7 @@ BBBTRANSCRIPT_WHISPER_LANGUAGE=en
 ```bash
 # 1. Copy and fill in .env
 cp packages/bbb-transcript-agent/.env.example packages/bbb-transcript-agent/.env
-# Set: BBBTRANSCRIPT_WEBHOOK_SECRET, BBBTRANSCRIPT_AIBOT_URL, BBBTRANSCRIPT_AIBOT_SECRET,
+# Set: BBBTRANSCRIPT_WEBHOOK_SECRET, BBBTRANSCRIPT_SINK_URL, BBBTRANSCRIPT_SINK_SECRET (or the deprecated BBBTRANSCRIPT_AIBOT_*),
 #       BBBTRANSCRIPT_WHISPER_PROVIDER, and LiveKit or FreeSWITCH credentials
 
 # 2. Build

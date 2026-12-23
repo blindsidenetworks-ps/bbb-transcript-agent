@@ -85,6 +85,10 @@ if grep -q '^BBBTRANSCRIPT_WEBHOOK_SECRET=change-me$' /etc/default/bbb-transcrip
   sudo sed -i "s|^BBBTRANSCRIPT_WEBHOOK_SECRET=.*|BBBTRANSCRIPT_WEBHOOK_SECRET=$SHARED_SECRET|" /etc/default/bbb-transcript-agent
 fi
 
+if grep -q '^BBBTRANSCRIPT_SINK_SECRET=change-me$' /etc/default/bbb-transcript-agent ; then
+  sudo sed -i "s|^BBBTRANSCRIPT_SINK_SECRET=.*|BBBTRANSCRIPT_SINK_SECRET=$SHARED_SECRET|" /etc/default/bbb-transcript-agent
+fi
+
 if grep -q '^BBBTRANSCRIPT_AIBOT_SECRET=change-me$' /etc/default/bbb-transcript-agent ; then
   sudo sed -i "s|^BBBTRANSCRIPT_AIBOT_SECRET=.*|BBBTRANSCRIPT_AIBOT_SECRET=$SHARED_SECRET|" /etc/default/bbb-transcript-agent
 fi
@@ -167,12 +171,12 @@ echo 'bbb-transcript-agent updated'
 echo ''
 echo '   Review /etc/default/bbb-transcript-agent before first production run.'
 echo '   Minimal manual settings to change:'
-echo '     - BBBTRANSCRIPT_AIBOT_URL'
+echo '     - BBBTRANSCRIPT_SINK_URL (where chunks go, e.g. http://127.0.0.1:3200/transcript/chunk; or the deprecated BBBTRANSCRIPT_AIBOT_URL)'
 echo '     - BBBTRANSCRIPT_WHISPER_LOCAL_URL (or BBBTRANSCRIPT_WHISPER_API_KEY for non-local setups)'
 echo ''
 echo '   This script auto-populates when placeholders are unchanged:'
 echo '     - BBBTRANSCRIPT_WEBHOOK_SECRET (from /usr/local/bbb-ai-participant/.shared-secret)'
-echo '     - BBBTRANSCRIPT_AIBOT_SECRET (from /usr/local/bbb-ai-participant/.shared-secret)'
+echo '     - BBBTRANSCRIPT_SINK_SECRET / BBBTRANSCRIPT_AIBOT_SECRET (from /usr/local/bbb-ai-participant/.shared-secret)'
 echo '     - BBBTRANSCRIPT_WHISPER_PROVIDER=local (if placeholder openai)'
 echo '     - BBBTRANSCRIPT_WHISPER_MODEL=base (if placeholder whisper-1)'
 echo '     - BBBTRANSCRIPT_FREESWITCH_ESL_PASSWORD (auto-detected when blank)'

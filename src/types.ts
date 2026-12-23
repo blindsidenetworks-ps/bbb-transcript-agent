@@ -1,6 +1,7 @@
 // types.ts — shared types and Zod schemas for bbb-transcript-agent
 
 import { z } from 'zod';
+import { SinkSchema } from './sinks.js';
 
 export const SessionStartPayloadSchema = z.object({
     meetingId: z.string().min(1),
@@ -11,6 +12,8 @@ export const SessionStartPayloadSchema = z.object({
     freeswitchConferenceName: z.string().optional(),
     subject: z.string().optional(),
     language: z.string().optional(),
+    // Where this session's chunks go. When set, replaces the configured default sinks.
+    sink: SinkSchema.optional(),
 });
 
 export const SessionEndPayloadSchema = z.object({
@@ -33,6 +36,10 @@ export const TranscriptChunkSchema = z.object({
     text: z.string(),
     timestamp: z.string(),
     sequenceNumber: z.number().int().nonnegative(),
+    version: z.number().int().positive().optional(),
+    userId: z.string().optional(),
+    language: z.string().optional(),
+    subject: z.string().optional(),
     source: z.enum(['presenter', 'media']).optional(),
 });
 
