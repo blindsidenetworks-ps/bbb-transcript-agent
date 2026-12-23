@@ -88,8 +88,10 @@ export class TranscriptSession {
         }
         const token = new AccessToken(apiKey, apiSecret, {
             identity: `bbb-transcript-agent-${this.meetingId}`,
+            // Mark as a system participant so BBB does not list it as a user.
+            metadata: JSON.stringify({ bbb_system: true }),
         });
-        token.addGrant({ roomJoin: true, room: this.meetingId, canPublish: false, canSubscribe: true });
+        token.addGrant({ roomJoin: true, room: this.meetingId, canPublish: false, canSubscribe: true, hidden: true });
         return token.toJwt();
     }
 
