@@ -1,3 +1,6 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TranscriptChunkSender } from '../src/TranscriptChunkSender.js';
 
@@ -141,5 +144,31 @@ describe('TranscriptChunkSender', () => {
         await sender.send('meeting-1', 'no-url', 5);
 
         expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('file sink appends one JSON line per chunk, per meeting, without any HTTP call', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sink-'));
+        delete process.env.BBBTRANSCRIPT_AIBOT_URL;
+        process.env.BBBTRANSCRIPT_SINK_URL = `file://${dir}/out`;
+        const fetchMock = makeFetchMock(true);
+        const sender = new TranscriptChunkSender();
+
+        await sender.send('room 1/../x', 'one', 0, 'presenter', { userId: 'alice' });
+        await sender.send('room 1/../x', 'two', 1, 'presenter');
+
+        expect(fetchMock).not.toHaveBeenCalled();
+        const files = fs.readdirSync(`${dir}/out`);
+        expect(files).toEqual(['room_1_.._x.jsonl']);
+        const lines = fs.readFileSync(`${dir}/out/${files[0]}`, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+        expect(lines.map((l) => l.text)).toEqual(['one', 'two']);
+        expect(lines[0]).toMatchObject({ version: 1, userId: 'alice', meetingId: 'room 1/../x' });
+        expect(fs.statSync(`${dir}/out/${files[0]}`).mode & 0o777).toBe(0o600);
+        fs.rmSync(dir, { recursive: true });
+    });
+
+    it('file sink failure does not throw', async () => {
+        delete process.env.BBBTRANSCRIPT_AIBOT_URL;
+        process.env.BBBTRANSCRIPT_SINK_URL = 'file:///proc/nope/denied';
+        await expect(new TranscriptChunkSender().send('m', 'x', 0)).resolves.toBeUndefined();
     });
 });

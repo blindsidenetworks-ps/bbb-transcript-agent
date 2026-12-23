@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeSink, resolveDefaultSinks } from '../src/sinks.js';
+import { SessionSinkSchema, describeSink, resolveDefaultSinks } from '../src/sinks.js';
 
 describe('resolveDefaultSinks', () => {
     it('has no sinks and no deprecation when nothing is configured', () => {
@@ -32,6 +32,18 @@ describe('resolveDefaultSinks', () => {
         expect(() => resolveDefaultSinks({ BBBTRANSCRIPT_SINK_URL: 'not a url' })).toThrow();
         expect(() => resolveDefaultSinks({ BBBTRANSCRIPT_SINK_URL: 'ftp://x.test/in' })).toThrow();
         expect(() => resolveDefaultSinks({ BBBTRANSCRIPT_SINKS: '{' })).toThrow(/JSON/);
+    });
+});
+
+describe('file sinks', () => {
+    it('are accepted from the environment', () => {
+        expect(resolveDefaultSinks({ BBBTRANSCRIPT_SINK_URL: 'file:///var/lib/bbb-transcript-agent' }).sinks)
+            .toEqual([{ url: 'file:///var/lib/bbb-transcript-agent', secret: undefined }]);
+    });
+
+    it('are refused in a session', () => {
+        expect(SessionSinkSchema.safeParse({ url: 'file:///etc' }).success).toBe(false);
+        expect(SessionSinkSchema.safeParse({ url: 'https://x.test/in' }).success).toBe(true);
     });
 });
 

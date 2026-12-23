@@ -42,9 +42,16 @@ Configuration, in the environment (`/etc/default/bbb-transcript-agent`):
 | `BBBTRANSCRIPT_SINKS` | JSON array `[{"url":…,"secret":…}]`, several default sinks (delivered in parallel) |
 | `BBBTRANSCRIPT_AIBOT_URL`, `BBBTRANSCRIPT_AIBOT_SECRET` | **deprecated.** Same as a sink at `<AIBOT_URL>/transcript/chunk`. Logs a deprecation warning at startup. Keeps bbb-ai-bot working unchanged |
 
+**File sink:** `BBBTRANSCRIPT_SINK_URL=file:///var/lib/bbb-transcript-agent` (a directory, created
+0700) appends every chunk as one JSON line (the chunk format below) to `<dir>/<meetingId>.jsonl`
+(0600; characters other than `A-Za-z0-9._-` in the id become `_`). It keeps transcripts when no
+bot or receiver is running. The directory must be writable by the service user (`bigbluebutton`).
+File sinks can only be set in the environment; a session's `sink` must be http(s). The files hold
+meeting speech: protect and expire them as you would recordings.
+
 A `sink` in `/session/start` **replaces** the defaults for that session. No sink at all is
 valid: the service starts, transcribes, and logs that nothing is delivered. A bad sink URL
-(not http/https) is rejected at startup (environment) or with 422 (session). The caller is
+(not http/https, or file:// for a session) is rejected at startup (environment) or with 422 (session). The caller is
 trusted with the webhook secret, so it can point a session at any URL the agent can reach.
 
 ## Chunk (POST to a sink)

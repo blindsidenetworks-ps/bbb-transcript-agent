@@ -6,10 +6,23 @@
 
 import { z } from 'zod';
 
+const HTTP_URL = /^https?:\/\//i;
+
+// Environment sinks may be http(s) or file:// (a directory that gets one <meetingId>.jsonl per meeting).
 export const SinkSchema = z.object({
-    url: z.string().url().refine((u) => /^https?:\/\//i.test(u), 'sink url must be http(s)'),
+    url: z.string().url().refine((u) => HTTP_URL.test(u) || /^file:\/\/\//i.test(u), 'sink url must be http(s) or file:///<dir>'),
     secret: z.string().optional(),
 });
+
+// A session's sink comes from a caller, so it may only be http(s): never a path on this host.
+export const SessionSinkSchema = SinkSchema.refine((s) => HTTP_URL.test(s.url), {
+    message: 'a session sink must be http(s)',
+    path: ['url'],
+});
+
+export function isFileSink(sink: Sink): boolean {
+    return sink.url.toLowerCase().startsWith('file://');
+}
 
 export type Sink = z.infer<typeof SinkSchema>;
 
@@ -71,7 +84,7 @@ export function resolveDefaultSinks(env: NodeJS.ProcessEnv = process.env): Resol
 export function describeSink(sink: Sink): string {
     try {
         const u = new URL(sink.url);
-        return `${u.origin}${u.pathname}`;
+        return isFileSink(sink) ? `file://${u.pathname}` : `${u.origin}${u.pathname}`;
     } catch {
         return '(invalid url)';
     }

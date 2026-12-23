@@ -1,7 +1,10 @@
 // TranscriptChunkSender.ts — POSTs transcript chunks (docs/CONTRACT.md) to every configured sink
 
 import { Logger } from './logger.js';
-import { describeSink, resolveDefaultSinks, type Sink } from './sinks.js';
+import { appendFile, mkdir } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import * as path from 'node:path';
+import { describeSink, isFileSink, resolveDefaultSinks, type Sink } from './sinks.js';
 
 const logger = new Logger('TranscriptChunkSender');
 
@@ -59,7 +62,29 @@ export class TranscriptChunkSender {
         await Promise.all(this.sinks.map((sink) => this.deliver(sink, body, meetingId, sequenceNumber)));
     }
 
+    /** Append one JSON line to <dir>/<meetingId>.jsonl (dir 0700, file 0600). Never throws. */
+    private async writeFile(sink: Sink, body: string, meetingId: string, sequenceNumber: number): Promise<void> {
+        const dir = fileURLToPath(sink.url);
+        // meeting ids are caller-chosen: keep the name to a safe, single path segment
+        const name = meetingId.replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '_') || '_';
+        try {
+            await mkdir(dir, { recursive: true, mode: 0o700 });
+            await appendFile(path.join(dir, `${name}.jsonl`), `${body}\n`, { mode: 0o600 });
+            logger.info('Chunk delivered', { meetingId, sequenceNumber, sink: describeSink(sink) });
+        } catch (err) {
+            logger.warn('Chunk file write failed', {
+                meetingId,
+                sequenceNumber,
+                sink: describeSink(sink),
+                error: err instanceof Error ? err.message : String(err),
+            });
+        }
+    }
+
     private async deliver(sink: Sink, body: string, meetingId: string, sequenceNumber: number): Promise<void> {
+        if (isFileSink(sink)) {
+            return this.writeFile(sink, body, meetingId, sequenceNumber);
+        }
         const where = describeSink(sink);
         if (await this.post(sink, body)) {
             logger.info('Chunk delivered', { meetingId, sequenceNumber, sink: where });

@@ -79,6 +79,7 @@ All configuration is via environment variables. In production, values live in `/
 | Variable | Description |
 |---|---|
 | `BBBTRANSCRIPT_SINK_URL` / `BBBTRANSCRIPT_SINK_SECRET` | Full URL that receives each chunk (POST) and its Bearer secret |
+| `BBBTRANSCRIPT_SINK_URL=file:///<dir>` | Instead of HTTP: append chunks to `<dir>/<meetingId>.jsonl` (keeps text when no receiver runs) |
 | `BBBTRANSCRIPT_SINKS` | JSON array of `{url, secret?}` for several sinks |
 | `BBBTRANSCRIPT_AIBOT_URL` / `_SECRET` | **Deprecated**: same as a sink at `<url>/transcript/chunk` (keeps bbb-ai-bot working) |
 
