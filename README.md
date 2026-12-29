@@ -1,6 +1,6 @@
 # bbb-transcript-agent
 
-Live audio transcription sidecar for bbb-ai-participant. Captures meeting audio, transcribes it with Whisper, and delivers transcript chunks to `bbb-ai-bot` to drive proactive engagement.
+Audio transcription sidecar for BigBlueButton 3.0 and 4.0. Captures meeting audio, transcribes it with Whisper, and delivers transcript chunks to a configurable sink (an HTTP endpoint or a file). It was written to feed an AI participant bot (`bbb-ai-bot`), but it has no AI logic and works with any consumer of its [chunk contract](docs/CONTRACT.md).
 
 ---
 
@@ -40,15 +40,13 @@ It has no AI logic. Engagement decisions are made by `bbb-ai-bot`; this service 
 ### Build from Source
 
 ```bash
-# From monorepo root
-npm install
-npm run build --workspace bbb-transcript-agent
+npm ci
+npm run build
 ```
 
 ### Production Deploy
 
 ```bash
-cd packages/bbb-transcript-agent
 ./deploy.sh           # deploy + restart systemd service
 ./deploy.sh --reset   # clean reinstall
 ```
@@ -201,7 +199,6 @@ The repository ships `whisper_server.py`, a minimal HTTP server wrapping the `op
 **Setup:**
 
 ```bash
-cd packages/bbb-transcript-agent
 
 # Create a Python virtual environment
 python3 -m venv .venv
@@ -251,15 +248,14 @@ BBBTRANSCRIPT_WHISPER_LANGUAGE=en
 
 ```bash
 # 1. Copy and fill in .env
-cp packages/bbb-transcript-agent/.env.example packages/bbb-transcript-agent/.env
+cp .env.example .env
 # Set: BBBTRANSCRIPT_WEBHOOK_SECRET, BBBTRANSCRIPT_SINK_URL, BBBTRANSCRIPT_SINK_SECRET (or the deprecated BBBTRANSCRIPT_AIBOT_*),
 #       BBBTRANSCRIPT_WHISPER_PROVIDER, and LiveKit or FreeSWITCH credentials
 
 # 2. Build
-npm run build --workspace bbb-transcript-agent
+npm run build
 
 # 3. Start local Whisper server (if using local provider)
-cd packages/bbb-transcript-agent
 .venv/bin/python whisper_server.py &
 
 # 4. Start the service
@@ -317,7 +313,6 @@ Full request/response schemas: [docs/api-reference.md](../../docs/api-reference.
 ## Tests
 
 ```bash
-cd packages/bbb-transcript-agent
 npx vitest run
 ```
 
@@ -332,3 +327,9 @@ Six test files cover: `AudioBuffer`, `FreeSwitchConnector`, `MediaExtractor`, `T
 - **30s minimum latency** — default chunk interval is 30 seconds; the first engagement message cannot arrive sooner than one full interval after session start
 - **`mod_audio_fork` required for FreeSWITCH** — not a standard BBB module; requires manual installation
 - **CPU Whisper is slow** — on CPU, `base` model takes ~8s to process 30s audio; `small` takes ~20s; consider GPU deployment or OpenAI API for low-latency needs
+
+---
+
+## License
+
+LGPL-3.0-or-later, the same license family as BigBlueButton. See [LICENSE](LICENSE).

@@ -1,7 +1,17 @@
 {
     "name": "bbb-transcript-agent",
     "version": "0.1.0-1",
-    "description": "Live audio transcription sidecar for bbb-ai-bot",
+    "description": "Audio transcription sidecar for BigBlueButton: captures meeting audio (LiveKit or FreeSWITCH), transcribes it with Whisper and delivers transcript chunks to a configurable sink",
+    "license": "LGPL-3.0-or-later",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/blindsidenetworks-ps/bbb-transcript-agent.git"
+    },
+    "homepage": "https://github.com/blindsidenetworks-ps/bbb-transcript-agent#readme",
+    "bugs": {
+        "url": "https://github.com/blindsidenetworks-ps/bbb-transcript-agent/issues"
+    },
+    "author": "Blindside Networks Inc",
     "main": "dist/index.js",
     "scripts": {
         "build": "tsc",

@@ -157,7 +157,6 @@ LiveKit credentials are not needed when using the FreeSWITCH path exclusively.
 1. Start bbb-transcript-agent:
 
 ```bash
-cd packages/bbb-transcript-agent
 npm run dev
 ```
 

@@ -1,6 +1,6 @@
 # bbb-transcript-agent — Context Document
 
-**Version:** 0.2.0
+**Version:** 0.1.0-1
 **Status:** Active development
 **Last updated:** 2026-05-12
 
@@ -8,8 +8,8 @@
 
 ## Purpose
 
-bbb-transcript-agent introduces live speech awareness into the bbb-ai-participant
-system. Its sole purpose is to listen to the lecturer's audio stream during a live
+bbb-transcript-agent introduces near-live speech awareness into BigBlueButton
+sessions (originally for the bbb-ai-participant system). Its sole purpose is to listen to the lecturer's audio stream during a live
 BigBlueButton session, produce rolling transcript chunks, and deliver them to
 bbb-ai-bot so that the AI participant can ask contextually relevant questions to
 keep students engaged.
