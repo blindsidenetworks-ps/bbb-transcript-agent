@@ -168,7 +168,11 @@ describe('TranscriptChunkSender', () => {
 
     it('file sink failure does not throw', async () => {
         delete process.env.BBBTRANSCRIPT_AIBOT_URL;
-        process.env.BBBTRANSCRIPT_SINK_URL = 'file:///proc/nope/denied';
+        // A directory below a regular file always fails with ENOTDIR, also when running as root
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sink-'));
+        fs.writeFileSync(`${dir}/not-a-dir`, '');
+        process.env.BBBTRANSCRIPT_SINK_URL = `file://${dir}/not-a-dir/out`;
         await expect(new TranscriptChunkSender().send('m', 'x', 0)).resolves.toBeUndefined();
+        fs.rmSync(dir, { recursive: true });
     });
 });
