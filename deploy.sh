@@ -59,7 +59,14 @@ fi
 # Create runtime environment once if missing.
 if [ ! -f /etc/default/bbb-transcript-agent ] ; then
   echo "Creating /etc/default/bbb-transcript-agent from .env.example"
-  sudo cp .env.example /etc/default/bbb-transcript-agent
+  # Holds secrets: readable by root and the service group only
+  sudo install -m 640 -o root -g bigbluebutton .env.example /etc/default/bbb-transcript-agent
+fi
+
+# Tighten an existing file too (older installs created it world-readable)
+if [ -f /etc/default/bbb-transcript-agent ] ; then
+  sudo chown root:bigbluebutton /etc/default/bbb-transcript-agent
+  sudo chmod 640 /etc/default/bbb-transcript-agent
 fi
 
 SHARED_SECRET=''
